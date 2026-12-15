@@ -1,0 +1,27 @@
+spring:
+  datasource:
+    url: jdbc:h2:mem:bodu_test;MODE=PostgreSQL;DATABASE_TO_LOWER=TRUE;DEFAULT_NULL_ORDERING=HIGH;DB_CLOSE_DELAY=-1
+    username: sa
+    password: ""
+    driver-class-name: org.h2.Driver
+  flyway:
+    enabled: true
+    locations: classpath:db/migration/bodu
+
+tianquan:
+  auth:
+    redis:
+      enabled: false
+
+stellar-enclosure:
+  yuheng:
+    openapi:
+      push:
+        enabled: false
+
+egon:
+  cola:
+    component:
+      yuheng:
+        openapi:
+          enabled: false
