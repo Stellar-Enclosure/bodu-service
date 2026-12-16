@@ -7,12 +7,16 @@ import org.springframework.jdbc.core.namedparam.NamedParameterJdbcTemplate;
 import org.springframework.jdbc.support.GeneratedKeyHolder;
 import org.springframework.jdbc.support.KeyHolder;
 import org.springframework.stereotype.Repository;
+import top.egon.cola.platform.tianquan.auth.starter.datascope.TianquanDataScopeContext;
+import top.egon.cola.platform.tianquan.auth.starter.datascope.TianquanDataScopeSqlHelper;
 import top.egon.cola.tianshi.bodu.common.BoduBizException;
 import top.egon.cola.tianshi.bodu.domain.model.QuotaWallet;
 import top.egon.cola.tianshi.bodu.domain.port.QuotaWalletRepository;
 
 import java.sql.Types;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 
 @Repository
@@ -97,11 +101,13 @@ public class JdbcQuotaWalletRepository implements QuotaWalletRepository {
                 INSERT INTO bd_quota_wallet (
                     tenant_id, customer_id, app_code, quota_code, periodic_balance,
                     periodic_grant_amount, period_reset_at, permanent_balance,
-                    total_consumed, version, updated_at
+                    total_consumed, version, updated_at,
+                    org_id, dept_id, create_user_id
                 ) VALUES (
                     :tenantId, :customerId, :appCode, :quotaCode, :periodicBalance,
                     :periodicGrantAmount, :periodResetAt, :permanentBalance,
-                    :totalConsumed, :version, :updatedAt
+                    :totalConsumed, :version, :updatedAt,
+                    :orgId, :deptId, :createUserId
                 )
                 """;
         MapSqlParameterSource params = new MapSqlParameterSource()
@@ -115,7 +121,10 @@ public class JdbcQuotaWalletRepository implements QuotaWalletRepository {
                 .addValue("permanentBalance", wallet.getPermanentBalance())
                 .addValue("totalConsumed", wallet.getTotalConsumed())
                 .addValue("version", wallet.getVersion())
-                .addValue("updatedAt", JdbcTimeSupport.toOffsetDateTime(wallet.getUpdatedAt()), Types.TIMESTAMP_WITH_TIMEZONE);
+                .addValue("updatedAt", JdbcTimeSupport.toOffsetDateTime(wallet.getUpdatedAt()), Types.TIMESTAMP_WITH_TIMEZONE)
+                .addValue("orgId", TianquanDataScopeContext.currentOrgId())
+                .addValue("deptId", TianquanDataScopeContext.currentDeptId())
+                .addValue("createUserId", TianquanDataScopeSqlHelper.currentCreateUserId(""));
         KeyHolder keyHolder = new GeneratedKeyHolder();
         jdbc.update(sql, params, keyHolder, new String[]{"id"});
         Number key = keyHolder.getKey();
@@ -189,31 +198,28 @@ public class JdbcQuotaWalletRepository implements QuotaWalletRepository {
 
     @Override
     public long countByTenant(long tenantId) {
-        Long count = jdbc.queryForObject(
-                "SELECT COUNT(*) FROM bd_quota_wallet WHERE tenant_id = :tenantId",
-                new MapSqlParameterSource("tenantId", tenantId),
-                Long.class
-        );
+        StringBuilder sql = new StringBuilder("SELECT COUNT(*) FROM bd_quota_wallet WHERE tenant_id = :tenantId");
+        MapSqlParameterSource params = new MapSqlParameterSource("tenantId", tenantId);
+        appendReadScope(sql, params);
+        Long count = jdbc.queryForObject(sql.toString(), params, Long.class);
         return count != null ? count : 0L;
     }
 
     @Override
     public long countByTenantAndApp(long tenantId, String appCode) {
-        Long count = jdbc.queryForObject(
-                "SELECT COUNT(*) FROM bd_quota_wallet WHERE tenant_id = :tenantId AND app_code = :appCode",
-                new MapSqlParameterSource("tenantId", tenantId).addValue("appCode", appCode),
-                Long.class
-        );
+        StringBuilder sql = new StringBuilder("SELECT COUNT(*) FROM bd_quota_wallet WHERE tenant_id = :tenantId AND app_code = :appCode");
+        MapSqlParameterSource params = new MapSqlParameterSource("tenantId", tenantId).addValue("appCode", appCode);
+        appendReadScope(sql, params);
+        Long count = jdbc.queryForObject(sql.toString(), params, Long.class);
         return count != null ? count : 0L;
     }
 
     @Override
     public long sumTotalConsumedByTenant(long tenantId) {
-        Long sum = jdbc.queryForObject(
-                "SELECT COALESCE(SUM(total_consumed), 0) FROM bd_quota_wallet WHERE tenant_id = :tenantId",
-                new MapSqlParameterSource("tenantId", tenantId),
-                Long.class
-        );
+        StringBuilder sql = new StringBuilder("SELECT COALESCE(SUM(total_consumed), 0) FROM bd_quota_wallet WHERE tenant_id = :tenantId");
+        MapSqlParameterSource params = new MapSqlParameterSource("tenantId", tenantId);
+        appendReadScope(sql, params);
+        Long sum = jdbc.queryForObject(sql.toString(), params, Long.class);
         return sum != null ? sum : 0L;
     }
 
@@ -236,6 +242,17 @@ public class JdbcQuotaWalletRepository implements QuotaWalletRepository {
             sb.append(" AND quota_code = :quotaCode");
             params.addValue("quotaCode", quotaCode);
         }
+        appendReadScope(sb, params);
         return sb.toString();
+    }
+
+    private static void appendReadScope(StringBuilder sql, MapSqlParameterSource params) {
+        Map<String, Object> dsParams = new LinkedHashMap<>();
+        TianquanDataScopeSqlHelper.appendNamedReadPredicate(
+                sql, dsParams, TianquanDataScopeSqlHelper.SqlColumns.standard(null), "ds"
+        );
+        if (!dsParams.isEmpty()) {
+            params.addValues(dsParams);
+        }
     }
 }

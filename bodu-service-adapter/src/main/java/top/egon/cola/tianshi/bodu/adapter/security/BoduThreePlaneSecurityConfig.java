@@ -6,6 +6,8 @@ import jakarta.servlet.FilterChain;
 import jakarta.servlet.ServletException;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
+import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.http.HttpHeaders;
@@ -20,6 +22,10 @@ import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.security.web.SecurityFilterChain;
 import org.springframework.security.web.authentication.UsernamePasswordAuthenticationFilter;
 import org.springframework.web.filter.OncePerRequestFilter;
+import top.egon.cola.platform.tianquan.auth.starter.TianquanAuthProperties;
+import top.egon.cola.platform.tianquan.auth.starter.datascope.TianquanDataScopeContext;
+import top.egon.cola.platform.tianquan.auth.starter.datascope.TianquanDataScopeProvider;
+import top.egon.cola.platform.tianquan.auth.starter.datascope.TianquanMeDataScopeVO;
 import top.egon.cola.tianshi.bodu.application.auth.BoduAuthApplicationService;
 import top.egon.cola.tianshi.bodu.common.BoduApiResponse;
 import top.egon.cola.tianshi.bodu.common.BoduBizException;
@@ -32,6 +38,7 @@ import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.util.List;
 
+@Slf4j
 @Configuration(proxyBeanMethods = false)
 @EnableWebSecurity
 public class BoduThreePlaneSecurityConfig {
@@ -44,6 +51,8 @@ public class BoduThreePlaneSecurityConfig {
     public SecurityFilterChain boduSecurityFilterChain(
             HttpSecurity http,
             BoduAuthApplicationService authApplicationService,
+            TianquanAuthProperties tianquanAuthProperties,
+            ObjectProvider<TianquanDataScopeProvider> dataScopeProvider,
             ObjectMapper objectMapper
     ) throws Exception {
         http
@@ -58,7 +67,7 @@ public class BoduThreePlaneSecurityConfig {
                         .anyRequest().authenticated()
                 )
                 .addFilterBefore(
-                        new BoduPlaneBearerFilter(authApplicationService, objectMapper),
+                        new BoduPlaneBearerFilter(authApplicationService, tianquanAuthProperties, dataScopeProvider, objectMapper),
                         UsernamePasswordAuthenticationFilter.class
                 )
                 .exceptionHandling(ex -> ex
@@ -93,10 +102,19 @@ public class BoduThreePlaneSecurityConfig {
     static final class BoduPlaneBearerFilter extends OncePerRequestFilter {
 
         private final BoduAuthApplicationService authService;
+        private final TianquanAuthProperties tianquanAuthProperties;
+        private final ObjectProvider<TianquanDataScopeProvider> dataScopeProvider;
         private final ObjectMapper objectMapper;
 
-        BoduPlaneBearerFilter(BoduAuthApplicationService authService, ObjectMapper objectMapper) {
+        BoduPlaneBearerFilter(
+                BoduAuthApplicationService authService,
+                TianquanAuthProperties tianquanAuthProperties,
+                ObjectProvider<TianquanDataScopeProvider> dataScopeProvider,
+                ObjectMapper objectMapper
+        ) {
             this.authService = authService;
+            this.tianquanAuthProperties = tianquanAuthProperties;
+            this.dataScopeProvider = dataScopeProvider;
             this.objectMapper = objectMapper;
         }
 
@@ -108,6 +126,7 @@ public class BoduThreePlaneSecurityConfig {
         ) throws ServletException, IOException {
             String path = resolvePath(req);
             String header = req.getHeader(HttpHeaders.AUTHORIZATION);
+            TianquanMeDataScopeVO dataScope = null;
             if (header != null && header.startsWith("Bearer ")) {
                 String token = header.substring(7).trim();
                 try {
@@ -125,6 +144,51 @@ public class BoduThreePlaneSecurityConfig {
                                         actor, token, List.of(new SimpleGrantedAuthority(ROLE_ADMIN))
                                 )
                         );
+                        if (TianquanDataScopeContext.currentActor() == null
+                                && tianquanAuthProperties.getDataScope().isEnabled()) {
+                            TianquanDataScopeProvider provider = dataScopeProvider.getIfAvailable();
+                            if (provider != null) {
+                                String appCode = tianquanAuthProperties.getDataScope().getAppCode();
+                                try {
+                                    dataScope = provider.load(token, appCode).orElse(null);
+                                } catch (RuntimeException ex) {
+                                    if (tianquanAuthProperties.getDataScope().isFailClosed()) {
+                                        log.warn("Failed to resolve Tianquan DataScope (failClosed=true): {}", ex.getMessage());
+                                        SecurityContextHolder.clearContext();
+                                        writeError(
+                                                req,
+                                                resp,
+                                                objectMapper,
+                                                403,
+                                                "DATA_SCOPE_FORBIDDEN",
+                                                BoduI18n.choose(
+                                                        req.getHeader(HttpHeaders.ACCEPT_LANGUAGE),
+                                                        "无法验证当前账号的数据权限范围",
+                                                        "Unable to resolve RBAC3 data scope"
+                                                )
+                                        );
+                                        return;
+                                    }
+                                    log.warn("Failed to resolve Tianquan DataScope (failClosed=false): {}", ex.getMessage());
+                                }
+                                if (dataScope == null && tianquanAuthProperties.getDataScope().isFailClosed()) {
+                                    SecurityContextHolder.clearContext();
+                                    writeError(
+                                            req,
+                                            resp,
+                                            objectMapper,
+                                            403,
+                                            "DATA_SCOPE_FORBIDDEN",
+                                            BoduI18n.choose(
+                                                    req.getHeader(HttpHeaders.ACCEPT_LANGUAGE),
+                                                    "无法验证当前账号的数据权限范围",
+                                                    "Unable to resolve RBAC3 data scope"
+                                            )
+                                    );
+                                    return;
+                                }
+                            }
+                        }
                     } else if (path.startsWith("/api/v1/bodu/internal/")) {
                         ServiceActorVO actor = authService.verifyInternalServiceToken(token);
                         SecurityContextHolder.getContext().setAuthentication(
@@ -146,7 +210,13 @@ public class BoduThreePlaneSecurityConfig {
                     return;
                 }
             }
-            chain.doFilter(req, resp);
+            if (dataScope != null) {
+                try (TianquanDataScopeContext.ScopeToken ignored = TianquanDataScopeContext.openActor(dataScope)) {
+                    chain.doFilter(req, resp);
+                }
+            } else {
+                chain.doFilter(req, resp);
+            }
         }
 
         private static String resolvePath(HttpServletRequest req) {

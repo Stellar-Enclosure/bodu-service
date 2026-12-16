@@ -4,6 +4,7 @@ import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpHeaders;
 import org.springframework.web.bind.annotation.*;
+import top.egon.cola.platform.tianquan.auth.starter.datascope.TianquanDataScope;
 import top.egon.cola.tianshi.bodu.application.entitlement.BoduEntitlementApplicationService;
 import top.egon.cola.tianshi.bodu.application.plan.BoduPlanApplicationService;
 import top.egon.cola.tianshi.bodu.common.BoduApiResponse;
@@ -31,6 +32,7 @@ public class BoduAdminController {
     private final BoduEntitlementApplicationService entitlementService;
 
     @GetMapping("/overview")
+    @TianquanDataScope(menu = "bodu.page.overview")
     public BoduApiResponse<AdminOverviewVO> getOverview(
             @RequestHeader(name = HttpHeaders.ACCEPT_LANGUAGE, required = false) String lang
     ) {
@@ -39,6 +41,7 @@ public class BoduAdminController {
     }
 
     @GetMapping("/plans")
+    @TianquanDataScope(menu = "bodu.page.plans")
     public BoduApiResponse<List<AdminPlanVO>> listPlans(
             @RequestParam(name = "appCode", required = false) String appCode,
             @RequestHeader(name = HttpHeaders.ACCEPT_LANGUAGE, required = false) String lang
@@ -48,6 +51,11 @@ public class BoduAdminController {
     }
 
     @PostMapping("/plans")
+    @TianquanDataScope(
+            menu = "bodu.page.plans",
+            action = "bodu:plan:write",
+            mode = TianquanDataScope.Mode.WRITE
+    )
     public BoduApiResponse<AdminPlanVO> createPlan(
             @Valid @RequestBody AdminPlanUpsertCmd cmd,
             @RequestHeader(name = HttpHeaders.ACCEPT_LANGUAGE, required = false) String lang
@@ -57,6 +65,11 @@ public class BoduAdminController {
     }
 
     @PutMapping("/plans/{id}")
+    @TianquanDataScope(
+            menu = "bodu.page.plans",
+            action = "bodu:plan:write",
+            mode = TianquanDataScope.Mode.WRITE
+    )
     public BoduApiResponse<AdminPlanVO> updatePlan(
             @PathVariable("id") long id,
             @Valid @RequestBody AdminPlanUpsertCmd cmd,
@@ -67,6 +80,7 @@ public class BoduAdminController {
     }
 
     @GetMapping("/subscriptions")
+    @TianquanDataScope(menu = "bodu.page.subscriptions")
     public BoduApiResponse<PageResultVO<CustomerSubscriptionVO>> listSubscriptions(
             @RequestParam(name = "customerId", required = false) Long customerId,
             @RequestParam(name = "planCode", required = false) String planCode,
@@ -85,6 +99,11 @@ public class BoduAdminController {
     }
 
     @PostMapping("/subscriptions/grant")
+    @TianquanDataScope(
+            menu = "bodu.page.subscriptions",
+            action = "bodu:subscription:grant",
+            mode = TianquanDataScope.Mode.WRITE
+    )
     public BoduApiResponse<EntitlementSnapshotVO> grantSubscription(
             @Valid @RequestBody SubscriptionGrantCmd cmd,
             @RequestHeader(name = HttpHeaders.ACCEPT_LANGUAGE, required = false) String lang
@@ -97,6 +116,7 @@ public class BoduAdminController {
     }
 
     @GetMapping("/quotas")
+    @TianquanDataScope(menu = "bodu.page.quotas")
     public BoduApiResponse<PageResultVO<QuotaWalletVO>> listQuotas(
             @RequestParam(name = "customerId", required = false) Long customerId,
             @RequestParam(name = "appCode", required = false) String appCode,
@@ -115,6 +135,11 @@ public class BoduAdminController {
     }
 
     @PostMapping("/quotas/credit")
+    @TianquanDataScope(
+            menu = "bodu.page.quotas",
+            action = "bodu:quota:credit",
+            mode = TianquanDataScope.Mode.WRITE
+    )
     public BoduApiResponse<QuotaWalletVO> creditQuota(
             @Valid @RequestBody QuotaCreditCmd cmd,
             @RequestHeader(name = HttpHeaders.ACCEPT_LANGUAGE, required = false) String lang
@@ -127,6 +152,7 @@ public class BoduAdminController {
     }
 
     @GetMapping("/quotas/ledger")
+    @TianquanDataScope(menu = "bodu.page.quotas")
     public BoduApiResponse<PageResultVO<QuotaLedgerVO>> listLedger(
             @RequestParam(name = "customerId", required = false) Long customerId,
             @RequestParam(name = "txType", required = false) String txType,

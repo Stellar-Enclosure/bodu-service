@@ -7,12 +7,16 @@ import org.springframework.jdbc.core.namedparam.NamedParameterJdbcTemplate;
 import org.springframework.jdbc.support.GeneratedKeyHolder;
 import org.springframework.jdbc.support.KeyHolder;
 import org.springframework.stereotype.Repository;
+import top.egon.cola.platform.tianquan.auth.starter.datascope.TianquanDataScopeContext;
+import top.egon.cola.platform.tianquan.auth.starter.datascope.TianquanDataScopeSqlHelper;
 import top.egon.cola.tianshi.bodu.common.BoduConstants;
 import top.egon.cola.tianshi.bodu.domain.model.MembershipPlan;
 import top.egon.cola.tianshi.bodu.domain.port.MembershipPlanRepository;
 
 import java.sql.Types;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 
 @Repository
@@ -64,6 +68,9 @@ public class JdbcMembershipPlanRepository implements MembershipPlanRepository {
         return jdbc.query(sql.toString(), params, ROW_MAPPER);
     }
 
+    private record ScopeOwner(Long orgId, Long deptId, String createUserId) {
+    }
+
     @Override
     public List<MembershipPlan> findAllByTenant(long tenantId, String appCodeOrNull) {
         StringBuilder sql = new StringBuilder(SELECT_COLS)
@@ -73,6 +80,7 @@ public class JdbcMembershipPlanRepository implements MembershipPlanRepository {
             sql.append(" AND app_code = :appCode");
             params.addValue("appCode", appCodeOrNull);
         }
+        appendReadScope(sql, params);
         sql.append(" ORDER BY sort_order ASC, tier_level ASC, id ASC");
         return jdbc.query(sql.toString(), params, ROW_MAPPER);
     }
@@ -99,14 +107,19 @@ public class JdbcMembershipPlanRepository implements MembershipPlanRepository {
                 INSERT INTO bd_membership_plan (
                     tenant_id, app_code, plan_code, name_zh, name_en, tier_level, billing_cycle,
                     price_cents, currency, edu_only, monthly_ai_credits, max_online_devices,
-                    features_json, status, sort_order, created_at, updated_at
+                    features_json, status, sort_order, created_at, updated_at,
+                    org_id, dept_id, create_user_id
                 ) VALUES (
                     :tenantId, :appCode, :planCode, :nameZh, :nameEn, :tierLevel, :billingCycle,
                     :priceCents, :currency, :eduOnly, :monthlyAiCredits, :maxOnlineDevices,
-                    :featuresJson, :status, :sortOrder, :createdAt, :updatedAt
+                    :featuresJson, :status, :sortOrder, :createdAt, :updatedAt,
+                    :orgId, :deptId, :createUserId
                 )
                 """;
-        MapSqlParameterSource params = toParams(plan);
+        MapSqlParameterSource params = toParams(plan)
+                .addValue("orgId", TianquanDataScopeContext.currentOrgId())
+                .addValue("deptId", TianquanDataScopeContext.currentDeptId())
+                .addValue("createUserId", TianquanDataScopeSqlHelper.currentCreateUserId(""));
         KeyHolder keyHolder = new GeneratedKeyHolder();
         jdbc.update(sql, params, keyHolder, new String[]{"id"});
         Number key = keyHolder.getKey();
@@ -118,6 +131,10 @@ public class JdbcMembershipPlanRepository implements MembershipPlanRepository {
 
     @Override
     public MembershipPlan update(MembershipPlan plan) {
+        ScopeOwner owner = loadScopeOwner(plan.getId());
+        if (owner != null) {
+            TianquanDataScopeContext.assertWriteAllowed(owner.orgId(), owner.deptId(), null, owner.createUserId());
+        }
         String sql = """
                 UPDATE bd_membership_plan
                 SET name_zh = :nameZh,
@@ -142,12 +159,30 @@ public class JdbcMembershipPlanRepository implements MembershipPlanRepository {
 
     @Override
     public long countByTenant(long tenantId) {
-        Long count = jdbc.queryForObject(
-                "SELECT COUNT(*) FROM bd_membership_plan WHERE tenant_id = :tenantId",
-                new MapSqlParameterSource("tenantId", tenantId),
-                Long.class
-        );
+        StringBuilder sql = new StringBuilder("SELECT COUNT(*) FROM bd_membership_plan WHERE tenant_id = :tenantId");
+        MapSqlParameterSource params = new MapSqlParameterSource("tenantId", tenantId);
+        appendReadScope(sql, params);
+        Long count = jdbc.queryForObject(sql.toString(), params, Long.class);
         return count != null ? count : 0L;
+    }
+
+    private ScopeOwner loadScopeOwner(long id) {
+        List<ScopeOwner> rows = jdbc.query(
+                "SELECT org_id, dept_id, create_user_id FROM bd_membership_plan WHERE id = :id",
+                new MapSqlParameterSource("id", id),
+                (rs, rowNum) -> new ScopeOwner(rs.getLong("org_id"), rs.getLong("dept_id"), rs.getString("create_user_id"))
+        );
+        return rows.isEmpty() ? null : rows.getFirst();
+    }
+
+    private static void appendReadScope(StringBuilder sql, MapSqlParameterSource params) {
+        Map<String, Object> dsParams = new LinkedHashMap<>();
+        TianquanDataScopeSqlHelper.appendNamedReadPredicate(
+                sql, dsParams, TianquanDataScopeSqlHelper.SqlColumns.standard(null), "ds"
+        );
+        if (!dsParams.isEmpty()) {
+            params.addValues(dsParams);
+        }
     }
 
     private static MapSqlParameterSource toParams(MembershipPlan plan) {

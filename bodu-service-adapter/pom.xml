@@ -18,6 +18,10 @@
     <dependencies>
         <dependency>
             <groupId>top.egon</groupId>
+            <artifactId>tianquan-auth-starter</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>top.egon</groupId>
             <artifactId>stellar-enclosure-yuheng-starter-openapi</artifactId>
         </dependency>
         <dependency>

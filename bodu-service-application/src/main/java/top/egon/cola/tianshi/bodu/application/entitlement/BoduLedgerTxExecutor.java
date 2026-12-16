@@ -516,9 +516,9 @@ public class BoduLedgerTxExecutor {
     }
 
     private ActivePlanResolution resolveActivePlan(long tenantId, long customerId, String appCode, Instant now) {
-        List<MembershipPlan> plans = planRepository.findAllByTenant(tenantId, appCode);
+        List<MembershipPlan> plans = planRepository.findByTenantAndApp(tenantId, appCode, false);
         if (plans.isEmpty() && tenantId != BoduConstants.DEFAULT_TENANT_ID) {
-            plans = planRepository.findAllByTenant(BoduConstants.DEFAULT_TENANT_ID, appCode);
+            plans = planRepository.findByTenantAndApp(BoduConstants.DEFAULT_TENANT_ID, appCode, false);
         }
         Map<String, MembershipPlan> planMap = plans.stream()
                 .collect(Collectors.toMap(

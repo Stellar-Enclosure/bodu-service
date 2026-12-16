@@ -7,11 +7,15 @@ import org.springframework.jdbc.core.namedparam.NamedParameterJdbcTemplate;
 import org.springframework.jdbc.support.GeneratedKeyHolder;
 import org.springframework.jdbc.support.KeyHolder;
 import org.springframework.stereotype.Repository;
+import top.egon.cola.platform.tianquan.auth.starter.datascope.TianquanDataScopeContext;
+import top.egon.cola.platform.tianquan.auth.starter.datascope.TianquanDataScopeSqlHelper;
 import top.egon.cola.tianshi.bodu.domain.model.QuotaLedgerEntry;
 import top.egon.cola.tianshi.bodu.domain.port.QuotaLedgerRepository;
 
 import java.sql.Types;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 
 @Repository
@@ -56,11 +60,13 @@ public class JdbcQuotaLedgerRepository implements QuotaLedgerRepository {
                 INSERT INTO bd_quota_ledger (
                     tenant_id, customer_id, app_code, quota_code, tx_type,
                     periodic_delta, permanent_delta, periodic_after, permanent_after,
-                    source_type, idempotency_key, note, created_at
+                    source_type, idempotency_key, note, created_at,
+                    org_id, dept_id, create_user_id
                 ) VALUES (
                     :tenantId, :customerId, :appCode, :quotaCode, :txType,
                     :periodicDelta, :permanentDelta, :periodicAfter, :permanentAfter,
-                    :sourceType, :idempotencyKey, :note, :createdAt
+                    :sourceType, :idempotencyKey, :note, :createdAt,
+                    :orgId, :deptId, :createUserId
                 )
                 """;
         MapSqlParameterSource params = new MapSqlParameterSource()
@@ -76,7 +82,10 @@ public class JdbcQuotaLedgerRepository implements QuotaLedgerRepository {
                 .addValue("sourceType", entry.sourceType())
                 .addValue("idempotencyKey", entry.idempotencyKey())
                 .addValue("note", entry.note() != null ? entry.note() : "")
-                .addValue("createdAt", JdbcTimeSupport.toOffsetDateTime(entry.createdAt()), Types.TIMESTAMP_WITH_TIMEZONE);
+                .addValue("createdAt", JdbcTimeSupport.toOffsetDateTime(entry.createdAt()), Types.TIMESTAMP_WITH_TIMEZONE)
+                .addValue("orgId", TianquanDataScopeContext.currentOrgId())
+                .addValue("deptId", TianquanDataScopeContext.currentDeptId())
+                .addValue("createUserId", TianquanDataScopeSqlHelper.currentCreateUserId(""));
         KeyHolder keyHolder = new GeneratedKeyHolder();
         jdbc.update(sql, params, keyHolder, new String[]{"id"});
         Number key = keyHolder.getKey();
@@ -147,15 +156,17 @@ public class JdbcQuotaLedgerRepository implements QuotaLedgerRepository {
 
     @Override
     public long sumTotalGrantedByTenant(long tenantId) {
-        String sql = """
+        StringBuilder sql = new StringBuilder("""
                 SELECT COALESCE(SUM(
                     CASE WHEN (periodic_delta + permanent_delta) > 0 THEN (periodic_delta + permanent_delta) ELSE 0 END
                 ), 0)
                 FROM bd_quota_ledger
                 WHERE tenant_id = :tenantId
                   AND tx_type IN ('GRANT_PERIODIC', 'GRANT_PERMANENT')
-                """;
-        Long sum = jdbc.queryForObject(sql, new MapSqlParameterSource("tenantId", tenantId), Long.class);
+                """);
+        MapSqlParameterSource params = new MapSqlParameterSource("tenantId", tenantId);
+        appendReadScope(sql, params);
+        Long sum = jdbc.queryForObject(sql.toString(), params, Long.class);
         return sum != null ? sum : 0L;
     }
 
@@ -178,6 +189,17 @@ public class JdbcQuotaLedgerRepository implements QuotaLedgerRepository {
             sb.append(" AND source_type = :sourceType");
             params.addValue("sourceType", sourceType);
         }
+        appendReadScope(sb, params);
         return sb.toString();
+    }
+
+    private static void appendReadScope(StringBuilder sql, MapSqlParameterSource params) {
+        Map<String, Object> dsParams = new LinkedHashMap<>();
+        TianquanDataScopeSqlHelper.appendNamedReadPredicate(
+                sql, dsParams, TianquanDataScopeSqlHelper.SqlColumns.standard(null), "ds"
+        );
+        if (!dsParams.isEmpty()) {
+            params.addValues(dsParams);
+        }
     }
 }

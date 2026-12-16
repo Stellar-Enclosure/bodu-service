@@ -7,13 +7,17 @@ import org.springframework.jdbc.core.namedparam.NamedParameterJdbcTemplate;
 import org.springframework.jdbc.support.GeneratedKeyHolder;
 import org.springframework.jdbc.support.KeyHolder;
 import org.springframework.stereotype.Repository;
+import top.egon.cola.platform.tianquan.auth.starter.datascope.TianquanDataScopeContext;
+import top.egon.cola.platform.tianquan.auth.starter.datascope.TianquanDataScopeSqlHelper;
 import top.egon.cola.tianshi.bodu.common.BoduConstants;
 import top.egon.cola.tianshi.bodu.domain.model.CustomerSubscription;
 import top.egon.cola.tianshi.bodu.domain.port.CustomerSubscriptionRepository;
 
 import java.sql.Types;
 import java.time.Instant;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 
 @Repository
@@ -102,10 +106,12 @@ public class JdbcCustomerSubscriptionRepository implements CustomerSubscriptionR
         String sql = """
                 INSERT INTO bd_customer_subscription (
                     tenant_id, customer_id, app_code, plan_code, status, source_type,
-                    idempotency_key, started_at, expires_at, note, created_at, updated_at
+                    idempotency_key, started_at, expires_at, note, created_at, updated_at,
+                    org_id, dept_id, create_user_id
                 ) VALUES (
                     :tenantId, :customerId, :appCode, :planCode, :status, :sourceType,
-                    :idempotencyKey, :startedAt, :expiresAt, :note, :createdAt, :updatedAt
+                    :idempotencyKey, :startedAt, :expiresAt, :note, :createdAt, :updatedAt,
+                    :orgId, :deptId, :createUserId
                 )
                 """;
         MapSqlParameterSource params = new MapSqlParameterSource()
@@ -120,7 +126,10 @@ public class JdbcCustomerSubscriptionRepository implements CustomerSubscriptionR
                 .addValue("expiresAt", JdbcTimeSupport.toOffsetDateTime(sub.getExpiresAt()), Types.TIMESTAMP_WITH_TIMEZONE)
                 .addValue("note", sub.getNote() != null ? sub.getNote() : "")
                 .addValue("createdAt", JdbcTimeSupport.toOffsetDateTime(sub.getCreatedAt()), Types.TIMESTAMP_WITH_TIMEZONE)
-                .addValue("updatedAt", JdbcTimeSupport.toOffsetDateTime(sub.getUpdatedAt()), Types.TIMESTAMP_WITH_TIMEZONE);
+                .addValue("updatedAt", JdbcTimeSupport.toOffsetDateTime(sub.getUpdatedAt()), Types.TIMESTAMP_WITH_TIMEZONE)
+                .addValue("orgId", TianquanDataScopeContext.currentOrgId())
+                .addValue("deptId", TianquanDataScopeContext.currentDeptId())
+                .addValue("createUserId", TianquanDataScopeSqlHelper.currentCreateUserId(""));
         KeyHolder keyHolder = new GeneratedKeyHolder();
         jdbc.update(sql, params, keyHolder, new String[]{"id"});
         Number key = keyHolder.getKey();
@@ -171,45 +180,47 @@ public class JdbcCustomerSubscriptionRepository implements CustomerSubscriptionR
 
     @Override
     public long countActivePaidByTenant(long tenantId, Instant now) {
-        String sql = """
+        StringBuilder sql = new StringBuilder("""
                 SELECT COUNT(*)
                 FROM bd_customer_subscription
                 WHERE tenant_id = :tenantId
                   AND status = :status
                   AND plan_code <> :freePlan
                   AND (expires_at IS NULL OR expires_at > :now)
-                """;
+                """);
         MapSqlParameterSource params = new MapSqlParameterSource()
                 .addValue("tenantId", tenantId)
                 .addValue("status", BoduConstants.STATUS_ACTIVE)
                 .addValue("freePlan", BoduConstants.PLAN_FREE)
                 .addValue("now", JdbcTimeSupport.toOffsetDateTime(now), Types.TIMESTAMP_WITH_TIMEZONE);
-        Long count = jdbc.queryForObject(sql, params, Long.class);
+        appendReadScope(sql, params);
+        Long count = jdbc.queryForObject(sql.toString(), params, Long.class);
         return count != null ? count : 0L;
     }
 
     @Override
     public long countActiveByTenantAndPlan(long tenantId, String planCode, Instant now) {
-        String sql = """
+        StringBuilder sql = new StringBuilder("""
                 SELECT COUNT(*)
                 FROM bd_customer_subscription
                 WHERE tenant_id = :tenantId
                   AND status = :status
                   AND plan_code = :planCode
                   AND (expires_at IS NULL OR expires_at > :now)
-                """;
+                """);
         MapSqlParameterSource params = new MapSqlParameterSource()
                 .addValue("tenantId", tenantId)
                 .addValue("status", BoduConstants.STATUS_ACTIVE)
                 .addValue("planCode", planCode)
                 .addValue("now", JdbcTimeSupport.toOffsetDateTime(now), Types.TIMESTAMP_WITH_TIMEZONE);
-        Long count = jdbc.queryForObject(sql, params, Long.class);
+        appendReadScope(sql, params);
+        Long count = jdbc.queryForObject(sql.toString(), params, Long.class);
         return count != null ? count : 0L;
     }
 
     @Override
     public long countDistinctActivePaidCustomers(long tenantId, String appCode, Instant now) {
-        String sql = """
+        StringBuilder sql = new StringBuilder("""
                 SELECT COUNT(DISTINCT customer_id)
                 FROM bd_customer_subscription
                 WHERE tenant_id = :tenantId
@@ -217,14 +228,15 @@ public class JdbcCustomerSubscriptionRepository implements CustomerSubscriptionR
                   AND status = :status
                   AND plan_code <> :freePlan
                   AND (expires_at IS NULL OR expires_at > :now)
-                """;
+                """);
         MapSqlParameterSource params = new MapSqlParameterSource()
                 .addValue("tenantId", tenantId)
                 .addValue("appCode", appCode)
                 .addValue("status", BoduConstants.STATUS_ACTIVE)
                 .addValue("freePlan", BoduConstants.PLAN_FREE)
                 .addValue("now", JdbcTimeSupport.toOffsetDateTime(now), Types.TIMESTAMP_WITH_TIMEZONE);
-        Long count = jdbc.queryForObject(sql, params, Long.class);
+        appendReadScope(sql, params);
+        Long count = jdbc.queryForObject(sql.toString(), params, Long.class);
         return count != null ? count : 0L;
     }
 
@@ -247,6 +259,17 @@ public class JdbcCustomerSubscriptionRepository implements CustomerSubscriptionR
             sb.append(" AND status = :status");
             params.addValue("status", status);
         }
+        appendReadScope(sb, params);
         return sb.toString();
+    }
+
+    private static void appendReadScope(StringBuilder sql, MapSqlParameterSource params) {
+        Map<String, Object> dsParams = new LinkedHashMap<>();
+        TianquanDataScopeSqlHelper.appendNamedReadPredicate(
+                sql, dsParams, TianquanDataScopeSqlHelper.SqlColumns.standard(null), "ds"
+        );
+        if (!dsParams.isEmpty()) {
+            params.addValues(dsParams);
+        }
     }
 }
