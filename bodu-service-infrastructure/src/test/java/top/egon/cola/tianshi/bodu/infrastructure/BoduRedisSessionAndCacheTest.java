@@ -12,11 +12,11 @@ import org.redisson.api.RBucket;
 import org.redisson.api.RMap;
 import org.redisson.api.RedissonClient;
 import org.redisson.client.codec.StringCodec;
-import top.egon.cola.tianshi.bodu.common.BoduBizException;
-import top.egon.cola.tianshi.bodu.infrastructure.auth.BoduZongrenAuthProperties;
-import top.egon.cola.tianshi.bodu.infrastructure.auth.RedissonZongrenSessionChecker;
-import top.egon.cola.tianshi.bodu.infrastructure.auth.ZongrenCustomerJwtVerifier;
 import top.egon.cola.tianshi.bodu.infrastructure.cache.RedissonEntitlementCacheAdapter;
+import top.egon.cola.tianshi.zongren.auth.starter.RedissonZongrenSessionChecker;
+import top.egon.cola.tianshi.zongren.auth.starter.ZongrenAuthProperties;
+import top.egon.cola.tianshi.zongren.auth.starter.ZongrenCustomerJwtVerifier;
+import top.egon.cola.tianshi.zongren.auth.starter.ZongrenJwtVerificationException;
 
 import java.security.KeyPair;
 import java.security.KeyPairGenerator;
@@ -47,7 +47,7 @@ class BoduRedisSessionAndCacheTest {
         when(redisson.getMap("stellar:zr:sess:1:200001", StringCodec.INSTANCE)).thenReturn(sessionMap);
         when(sessionMap.get("desktop:mac-m4")).thenReturn("{\"accessJti\":\"jti-active-1\"}");
 
-        BoduZongrenAuthProperties props = new BoduZongrenAuthProperties();
+        ZongrenAuthProperties props = new ZongrenAuthProperties();
         RedissonZongrenSessionChecker checker = new RedissonZongrenSessionChecker(redisson, new ObjectMapper());
         ZongrenCustomerJwtVerifier verifier = new ZongrenCustomerJwtVerifier(
                 props,
@@ -64,9 +64,9 @@ class BoduRedisSessionAndCacheTest {
         // Simulate device kicked from Redis Hash
         when(sessionMap.get("desktop:mac-m4")).thenReturn(null);
         assertThatThrownBy(() -> verifier.verifyAccessToken(activeJwt))
-                .isInstanceOf(BoduBizException.class)
-                .extracting("status", "errorCode")
-                .containsExactly(401, "CUSTOMER_SESSION_REVOKED");
+                .isInstanceOf(ZongrenJwtVerificationException.class)
+                .extracting("errorCode")
+                .isEqualTo("CUSTOMER_SESSION_REVOKED");
     }
 
     @Test

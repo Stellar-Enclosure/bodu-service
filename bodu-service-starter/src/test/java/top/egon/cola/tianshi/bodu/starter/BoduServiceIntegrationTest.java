@@ -25,7 +25,7 @@ import org.springframework.test.web.servlet.MvcResult;
 import top.egon.cola.platform.tianquan.auth.starter.TianquanJwtVerifier;
 import top.egon.cola.platform.tianquan.auth.starter.TianquanSessionRecordVO;
 import top.egon.cola.platform.tianquan.auth.starter.TianquanSessionStore;
-import top.egon.cola.tianshi.bodu.infrastructure.auth.ZongrenJwksKeySource;
+import top.egon.cola.tianshi.zongren.auth.starter.ZongrenJwksKeySource;
 
 import java.nio.charset.StandardCharsets;
 import java.security.KeyPair;

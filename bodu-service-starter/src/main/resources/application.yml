@@ -39,12 +39,15 @@ spring:
     deserialization:
       fail-on-unknown-properties: false
 
-bodu:
-  zongren:
+zongren:
+  auth:
+    enabled: true
     issuer: ${ZONGREN_JWT_ISSUER:https://zongren.stellar.internal}
     jwks-uri: ${ZONGREN_JWKS_URI:http://zongren-service:8080/.well-known/jwks.json}
     audience: ${ZONGREN_JWT_AUDIENCE:stellar-toc}
     trust-cert-path: ${ZONGREN_TRUST_CERT_PATH:/etc/stellar/trust/ca.crt}
+    redis:
+      enabled: false
 
 tianquan:
   auth:

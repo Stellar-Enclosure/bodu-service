@@ -11,19 +11,15 @@ import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.boot.autoconfigure.AutoConfiguration;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnMissingBean;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
-import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.context.annotation.Bean;
 import top.egon.cola.platform.tianquan.auth.starter.TianquanAuthAutoConfiguration;
 import top.egon.cola.platform.tianquan.auth.starter.TianquanAuthProperties;
-import top.egon.cola.platform.tianquan.auth.starter.TianquanJwtVerifier;
 import top.egon.cola.tianshi.bodu.domain.port.EntitlementCachePort;
-import top.egon.cola.tianshi.bodu.infrastructure.auth.BoduZongrenAuthProperties;
-import top.egon.cola.tianshi.bodu.infrastructure.auth.RedissonZongrenSessionChecker;
-import top.egon.cola.tianshi.bodu.infrastructure.auth.ZongrenCustomerJwtVerifier;
-import top.egon.cola.tianshi.bodu.infrastructure.auth.ZongrenJwksKeySource;
-import top.egon.cola.tianshi.bodu.infrastructure.auth.ZongrenSessionChecker;
 import top.egon.cola.tianshi.bodu.infrastructure.cache.InMemoryEntitlementCacheAdapter;
 import top.egon.cola.tianshi.bodu.infrastructure.cache.RedissonEntitlementCacheAdapter;
+import top.egon.cola.tianshi.zongren.auth.starter.RedissonZongrenSessionChecker;
+import top.egon.cola.tianshi.zongren.auth.starter.ZongrenAuthAutoConfiguration;
+import top.egon.cola.tianshi.zongren.auth.starter.ZongrenSessionChecker;
 
 import javax.net.ssl.TrustManagerFactory;
 import java.io.ByteArrayInputStream;
@@ -35,8 +31,7 @@ import java.security.cert.CertificateFactory;
 import java.time.Clock;
 
 @Slf4j
-@AutoConfiguration(after = TianquanAuthAutoConfiguration.class)
-@EnableConfigurationProperties(BoduZongrenAuthProperties.class)
+@AutoConfiguration(after = TianquanAuthAutoConfiguration.class, before = ZongrenAuthAutoConfiguration.class)
 public class BoduInfrastructureConfiguration {
 
     @Bean
@@ -52,21 +47,7 @@ public class BoduInfrastructureConfiguration {
         return createRedissonClient(properties.getRedis());
     }
 
-    @Bean("zongrenJwksKeySource")
-    @ConditionalOnMissingBean(ZongrenJwksKeySource.class)
-    public ZongrenJwksKeySource zongrenJwksKeySource(
-            BoduZongrenAuthProperties zongrenProps,
-            TianquanAuthProperties tianquanProps
-    ) {
-        String trustCert = (zongrenProps.getTrustCertPath() != null && !zongrenProps.getTrustCertPath().isBlank())
-                ? zongrenProps.getTrustCertPath()
-                : tianquanProps.getTrustCertPath();
-        TianquanJwtVerifier.JwksKeySource delegate =
-                TianquanJwtVerifier.createHttpJwksSource(zongrenProps.getJwksUri(), trustCert);
-        return delegate::loadKeys;
-    }
-
-    @Bean
+    @Bean("zongrenSessionChecker")
     @ConditionalOnMissingBean(ZongrenSessionChecker.class)
     public ZongrenSessionChecker zongrenSessionChecker(
             TianquanAuthProperties tianquanProps,
@@ -80,18 +61,7 @@ public class BoduInfrastructureConfiguration {
             );
             return new RedissonZongrenSessionChecker(redisson, mapper);
         }
-        return (tenantId, customerId, channel, deviceId, accessJti, now) -> true;
-    }
-
-    @Bean
-    @ConditionalOnMissingBean(ZongrenCustomerJwtVerifier.class)
-    public ZongrenCustomerJwtVerifier zongrenCustomerJwtVerifier(
-            BoduZongrenAuthProperties zongrenProps,
-            ZongrenJwksKeySource keySource,
-            ZongrenSessionChecker sessionChecker,
-            Clock clock
-    ) {
-        return new ZongrenCustomerJwtVerifier(zongrenProps, keySource, sessionChecker, clock);
+        return ZongrenSessionChecker.ALWAYS_ACTIVE;
     }
 
     @Bean

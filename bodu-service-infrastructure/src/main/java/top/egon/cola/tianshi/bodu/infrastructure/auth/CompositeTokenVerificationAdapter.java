@@ -10,6 +10,9 @@ import top.egon.cola.tianshi.bodu.domain.auth.VerifiedCustomerPrincipal;
 import top.egon.cola.tianshi.bodu.domain.auth.VerifiedServicePrincipal;
 import top.egon.cola.tianshi.bodu.domain.auth.VerifiedStaffPrincipal;
 import top.egon.cola.tianshi.bodu.domain.port.TokenVerificationPort;
+import top.egon.cola.tianshi.zongren.auth.starter.ZongrenCustomerJwtVerifier;
+import top.egon.cola.tianshi.zongren.auth.starter.ZongrenCustomerPrincipalVO;
+import top.egon.cola.tianshi.zongren.auth.starter.ZongrenJwtVerificationException;
 
 @Component
 @RequiredArgsConstructor
@@ -20,7 +23,21 @@ public class CompositeTokenVerificationAdapter implements TokenVerificationPort 
 
     @Override
     public VerifiedCustomerPrincipal verifyCustomerToken(String rawToken) {
-        return zongrenCustomerJwtVerifier.verifyAccessToken(rawToken);
+        try {
+            ZongrenCustomerPrincipalVO verified = zongrenCustomerJwtVerifier.verifyAccessToken(rawToken);
+            return new VerifiedCustomerPrincipal(
+                    verified.tenantId(),
+                    verified.customerId(),
+                    verified.email(),
+                    verified.eduVerified(),
+                    verified.appCode(),
+                    verified.channel(),
+                    verified.deviceId(),
+                    verified.jti()
+            );
+        } catch (ZongrenJwtVerificationException ex) {
+            throw BoduBizException.unauthorized(ex.getErrorCode(), ex.getMessageZh(), ex.getMessageEn());
+        }
     }
 
     @Override
