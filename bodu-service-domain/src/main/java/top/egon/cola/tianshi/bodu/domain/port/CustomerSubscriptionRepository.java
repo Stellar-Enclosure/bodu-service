@@ -27,17 +27,21 @@ public interface CustomerSubscriptionRepository {
     List<CustomerSubscription> queryPage(
             long tenantId,
             Long customerId,
+            String appCode,
             String planCode,
             String status,
+            String sourceType,
             int offset,
             int limit
     );
 
-    long countQuery(long tenantId, Long customerId, String planCode, String status);
+    long countQuery(long tenantId, Long customerId, String appCode, String planCode, String status, String sourceType);
 
-    long countActivePaidByTenant(long tenantId, Instant now);
+    long countActivePaidByTenant(long tenantId, String appCodeOrNull, Instant now);
 
     long countActiveByTenantAndPlan(long tenantId, String planCode, Instant now);
+
+    long countActiveByTenantAndAppAndPlan(long tenantId, String appCode, String planCode, Instant now);
 
     long countDistinctActivePaidCustomers(long tenantId, String appCode, Instant now);
 }

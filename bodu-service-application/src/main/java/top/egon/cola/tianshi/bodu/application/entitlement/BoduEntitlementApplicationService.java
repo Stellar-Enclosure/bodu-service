@@ -7,9 +7,11 @@ import top.egon.cola.tianshi.bodu.application.support.BoduJsonHelper;
 import top.egon.cola.tianshi.bodu.common.BoduConstants;
 import top.egon.cola.tianshi.bodu.domain.model.CustomerSubscription;
 import top.egon.cola.tianshi.bodu.domain.model.MembershipPlan;
+import top.egon.cola.tianshi.bodu.domain.model.MembershipScheme;
 import top.egon.cola.tianshi.bodu.domain.port.CustomerSubscriptionRepository;
 import top.egon.cola.tianshi.bodu.domain.port.EntitlementCachePort;
 import top.egon.cola.tianshi.bodu.domain.port.MembershipPlanRepository;
+import top.egon.cola.tianshi.bodu.domain.port.MembershipSchemeRepository;
 import top.egon.cola.tianshi.bodu.domain.port.QuotaLedgerRepository;
 import top.egon.cola.tianshi.bodu.domain.port.QuotaWalletRepository;
 import top.egon.cola.tianshi.bodu.facade.admin.AdminOverviewVO;
@@ -33,10 +35,12 @@ import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import java.util.function.Function;
 import java.util.stream.Collectors;
 
@@ -50,6 +54,7 @@ public class BoduEntitlementApplicationService {
     private final BoduLedgerTxExecutor txExecutor;
     private final EntitlementCachePort cachePort;
     private final MembershipPlanRepository planRepository;
+    private final MembershipSchemeRepository schemeRepository;
     private final CustomerSubscriptionRepository subscriptionRepository;
     private final QuotaWalletRepository walletRepository;
     private final QuotaLedgerRepository ledgerRepository;
@@ -187,37 +192,77 @@ public class BoduEntitlementApplicationService {
     }
 
     public AdminOverviewVO getAdminOverview(long tenantId) {
-        Instant now = clock.instant();
-        long activePaid = subscriptionRepository.countActivePaidByTenant(tenantId, now);
-        long scholarSubs = subscriptionRepository.countActiveByTenantAndPlan(tenantId, BoduConstants.PLAN_SCHOLAR, now);
+        return getAdminOverview(tenantId, null);
+    }
 
-        List<MembershipPlan> plans = planRepository.findAllByTenant(tenantId, null);
+    public AdminOverviewVO getAdminOverview(long tenantId, String rawAppCode) {
+        Instant now = clock.instant();
+        String appFilter = (rawAppCode == null || rawAppCode.isBlank())
+                ? null
+                : rawAppCode.trim().toLowerCase(Locale.ROOT);
+
+        long activePaid = subscriptionRepository.countActivePaidByTenant(tenantId, appFilter, now);
+        long scholarSubs = appFilter == null
+                ? subscriptionRepository.countActiveByTenantAndPlan(tenantId, BoduConstants.PLAN_SCHOLAR, now)
+                : subscriptionRepository.countActiveByTenantAndAppAndPlan(tenantId, appFilter, BoduConstants.PLAN_SCHOLAR, now);
+
+        List<MembershipPlan> plans = planRepository.findAllByTenant(tenantId, appFilter);
         if (plans.isEmpty() && tenantId != BoduConstants.DEFAULT_TENANT_ID) {
-            plans = planRepository.findAllByTenant(BoduConstants.DEFAULT_TENANT_ID, null);
+            plans = planRepository.findAllByTenant(BoduConstants.DEFAULT_TENANT_ID, appFilter);
         }
 
+        List<MembershipScheme> schemes = schemeRepository.findAllByTenant(tenantId);
+        if (schemes.isEmpty() && tenantId != BoduConstants.DEFAULT_TENANT_ID) {
+            schemes = schemeRepository.findAllByTenant(BoduConstants.DEFAULT_TENANT_ID);
+        }
+        Set<String> distinctSchemeCodes = new HashSet<>();
+        for (MembershipScheme s : schemes) {
+            if (appFilter == null || appFilter.equalsIgnoreCase(s.getAppCode())) {
+                distinctSchemeCodes.add(s.getAppCode().toLowerCase(Locale.ROOT));
+            }
+        }
+        for (MembershipPlan p : plans) {
+            distinctSchemeCodes.add(p.getAppCode().toLowerCase(Locale.ROOT));
+        }
+
+        long totalSchemes = distinctSchemeCodes.size();
         long totalPlans = plans.size();
-        long totalWallets = walletRepository.countByTenant(tenantId);
-        long totalGranted = ledgerRepository.sumTotalGrantedByTenant(tenantId);
-        long totalConsumed = walletRepository.sumTotalConsumedByTenant(tenantId);
+        long activePlans = plans.stream().filter(p -> BoduConstants.STATUS_ACTIVE.equalsIgnoreCase(p.getStatus())).count();
+        long totalWallets = appFilter == null
+                ? walletRepository.countByTenant(tenantId)
+                : walletRepository.countByTenantAndApp(tenantId, appFilter);
+        long totalGranted = ledgerRepository.sumTotalGrantedByTenant(tenantId, appFilter);
+        long totalConsumed = walletRepository.sumTotalConsumedByTenant(tenantId, appFilter);
 
         List<PlanDistributionItemVO> distribution = new ArrayList<>();
         for (MembershipPlan plan : plans) {
             long count;
-            if (BoduConstants.PLAN_FREE.equalsIgnoreCase(plan.getPlanCode())) {
+            boolean isFreeBaseline = plan.getPriceCents() == 0
+                    && BoduConstants.CYCLE_FOREVER.equalsIgnoreCase(plan.getBillingCycle())
+                    && plan.getTierLevel() == 0;
+            if (isFreeBaseline) {
                 long appWallets = walletRepository.countByTenantAndApp(tenantId, plan.getAppCode());
                 long paidCustomers = subscriptionRepository.countDistinctActivePaidCustomers(tenantId, plan.getAppCode(), now);
                 count = Math.max(0L, appWallets - paidCustomers);
             } else {
-                count = subscriptionRepository.countActiveByTenantAndPlan(tenantId, plan.getPlanCode(), now);
+                count = subscriptionRepository.countActiveByTenantAndAppAndPlan(
+                        tenantId, plan.getAppCode(), plan.getPlanCode(), now
+                );
             }
+            String memberType = (plan.getMemberType() != null && !plan.getMemberType().isBlank())
+                    ? plan.getMemberType()
+                    : (plan.isEduOnly() ? BoduConstants.MEMBER_ACADEMIC : BoduConstants.MEMBER_INDIVIDUAL);
             distribution.add(new PlanDistributionItemVO(
+                    plan.getAppCode(),
                     plan.getPlanCode(),
                     plan.getNameZh(),
                     plan.getNameEn(),
+                    memberType,
                     plan.getTierLevel(),
                     plan.getBillingCycle(),
                     plan.getPriceCents(),
+                    plan.getCurrency() != null ? plan.getCurrency() : "CNY",
+                    plan.getStatus(),
                     count
             ));
         }
@@ -225,7 +270,9 @@ public class BoduEntitlementApplicationService {
         return new AdminOverviewVO(
                 activePaid,
                 scholarSubs,
+                totalSchemes,
                 totalPlans,
+                activePlans,
                 totalWallets,
                 totalGranted,
                 totalConsumed,
@@ -236,16 +283,20 @@ public class BoduEntitlementApplicationService {
     public PageResultVO<CustomerSubscriptionVO> queryAdminSubscriptions(
             long tenantId,
             Long customerId,
+            String appCode,
             String planCode,
             String status,
+            String sourceType,
             int pageNo,
             int pageSize
     ) {
         int safePage = Math.max(1, pageNo);
-        int safeSize = Math.min(200, Math.max(1, pageSize));
+        int safeSize = Math.min(10000, Math.max(1, pageSize));
         int offset = (safePage - 1) * safeSize;
+        String appFilter = (appCode == null || appCode.isBlank()) ? null : appCode.trim().toLowerCase(Locale.ROOT);
         String planFilter = (planCode == null || planCode.isBlank()) ? null : planCode.trim().toUpperCase(Locale.ROOT);
         String statusFilter = (status == null || status.isBlank()) ? null : status.trim().toUpperCase(Locale.ROOT);
+        String sourceFilter = (sourceType == null || sourceType.isBlank()) ? null : sourceType.trim();
 
         List<MembershipPlan> plans = planRepository.findAllByTenant(tenantId, null);
         if (plans.isEmpty() && tenantId != BoduConstants.DEFAULT_TENANT_ID) {
@@ -253,17 +304,20 @@ public class BoduEntitlementApplicationService {
         }
         Map<String, MembershipPlan> planMap = plans.stream()
                 .collect(Collectors.toMap(
-                        p -> p.getPlanCode().toUpperCase(Locale.ROOT),
+                        p -> p.getAppCode().toLowerCase(Locale.ROOT) + ":" + p.getPlanCode().toUpperCase(Locale.ROOT),
                         Function.identity(),
                         (a, b) -> a
                 ));
 
         List<CustomerSubscriptionVO> items = subscriptionRepository
-                .queryPage(tenantId, customerId, planFilter, statusFilter, offset, safeSize)
+                .queryPage(tenantId, customerId, appFilter, planFilter, statusFilter, sourceFilter, offset, safeSize)
                 .stream()
-                .map(sub -> toSubscriptionVO(sub, planMap.get(sub.getPlanCode().toUpperCase(Locale.ROOT))))
+                .map(sub -> toSubscriptionVO(
+                        sub,
+                        planMap.get(sub.getAppCode().toLowerCase(Locale.ROOT) + ":" + sub.getPlanCode().toUpperCase(Locale.ROOT))
+                ))
                 .toList();
-        long total = subscriptionRepository.countQuery(tenantId, customerId, planFilter, statusFilter);
+        long total = subscriptionRepository.countQuery(tenantId, customerId, appFilter, planFilter, statusFilter, sourceFilter);
         return new PageResultVO<>(items, total, safePage, safeSize);
     }
 
@@ -276,7 +330,7 @@ public class BoduEntitlementApplicationService {
             int pageSize
     ) {
         int safePage = Math.max(1, pageNo);
-        int safeSize = Math.min(200, Math.max(1, pageSize));
+        int safeSize = Math.min(10000, Math.max(1, pageSize));
         int offset = (safePage - 1) * safeSize;
         String appFilter = (appCode == null || appCode.isBlank()) ? null : appCode.trim().toLowerCase(Locale.ROOT);
         String quotaFilter = (quotaCode == null || quotaCode.isBlank()) ? null : quotaCode.trim().toUpperCase(Locale.ROOT);
@@ -293,23 +347,27 @@ public class BoduEntitlementApplicationService {
     public PageResultVO<QuotaLedgerVO> queryAdminLedger(
             long tenantId,
             Long customerId,
+            String appCode,
+            String quotaCode,
             String txType,
             String sourceType,
             int pageNo,
             int pageSize
     ) {
         int safePage = Math.max(1, pageNo);
-        int safeSize = Math.min(200, Math.max(1, pageSize));
+        int safeSize = Math.min(10000, Math.max(1, pageSize));
         int offset = (safePage - 1) * safeSize;
+        String appFilter = (appCode == null || appCode.isBlank()) ? null : appCode.trim().toLowerCase(Locale.ROOT);
+        String quotaFilter = (quotaCode == null || quotaCode.isBlank()) ? null : quotaCode.trim().toUpperCase(Locale.ROOT);
         String txFilter = (txType == null || txType.isBlank()) ? null : txType.trim().toUpperCase(Locale.ROOT);
         String sourceFilter = (sourceType == null || sourceType.isBlank()) ? null : sourceType.trim();
 
         List<QuotaLedgerVO> items = ledgerRepository
-                .queryPage(tenantId, customerId, txFilter, sourceFilter, offset, safeSize)
+                .queryPage(tenantId, customerId, appFilter, quotaFilter, txFilter, sourceFilter, offset, safeSize)
                 .stream()
                 .map(BoduLedgerTxExecutor::toLedgerVO)
                 .toList();
-        long total = ledgerRepository.countQuery(tenantId, customerId, txFilter, sourceFilter);
+        long total = ledgerRepository.countQuery(tenantId, customerId, appFilter, quotaFilter, txFilter, sourceFilter);
         return new PageResultVO<>(items, total, safePage, safeSize);
     }
 

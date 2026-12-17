@@ -8,10 +8,12 @@ import top.egon.cola.tianshi.bodu.common.BoduBizException;
 import top.egon.cola.tianshi.bodu.common.BoduConstants;
 import top.egon.cola.tianshi.bodu.domain.model.CustomerSubscription;
 import top.egon.cola.tianshi.bodu.domain.model.MembershipPlan;
+import top.egon.cola.tianshi.bodu.domain.model.MembershipScheme;
 import top.egon.cola.tianshi.bodu.domain.model.QuotaLedgerEntry;
 import top.egon.cola.tianshi.bodu.domain.model.QuotaWallet;
 import top.egon.cola.tianshi.bodu.domain.port.CustomerSubscriptionRepository;
 import top.egon.cola.tianshi.bodu.domain.port.MembershipPlanRepository;
+import top.egon.cola.tianshi.bodu.domain.port.MembershipSchemeRepository;
 import top.egon.cola.tianshi.bodu.domain.port.QuotaLedgerRepository;
 import top.egon.cola.tianshi.bodu.domain.port.QuotaWalletRepository;
 import top.egon.cola.tianshi.bodu.facade.entitlement.CustomerBootstrapCmd;
@@ -42,6 +44,7 @@ import java.util.stream.Collectors;
 public class BoduLedgerTxExecutor {
 
     private final MembershipPlanRepository planRepository;
+    private final MembershipSchemeRepository schemeRepository;
     private final CustomerSubscriptionRepository subscriptionRepository;
     private final QuotaWalletRepository walletRepository;
     private final QuotaLedgerRepository ledgerRepository;
@@ -242,7 +245,7 @@ public class BoduLedgerTxExecutor {
                         tenantId,
                         customerId,
                         appCode,
-                        BoduConstants.DEFAULT_QUOTA_CODE,
+                        wallet.getQuotaCode(),
                         BoduConstants.TX_GRANT_PERIODIC,
                         periodicDelta,
                         0L,
@@ -527,28 +530,33 @@ public class BoduLedgerTxExecutor {
                         (a, b) -> a
                 ));
 
-        MembershipPlan freePlan = planMap.getOrDefault(
-                BoduConstants.PLAN_FREE,
-                MembershipPlan.builder()
-                        .tenantId(tenantId)
-                        .appCode(appCode)
-                        .planCode(BoduConstants.PLAN_FREE)
-                        .nameZh("免费基础版")
-                        .nameEn("Free Starter")
-                        .tierLevel(0)
-                        .billingCycle(BoduConstants.CYCLE_FOREVER)
-                        .priceCents(0)
-                        .currency("CNY")
-                        .eduOnly(false)
-                        .monthlyAiCredits(BoduConstants.DEFAULT_FREE_CREDITS)
-                        .maxOnlineDevices(BoduConstants.DEFAULT_FREE_MAX_DEVICES)
-                        .featuresJson("{\"max_online_devices\":2}")
-                        .status(BoduConstants.STATUS_ACTIVE)
-                        .sortOrder(10)
-                        .createdAt(now)
-                        .updatedAt(now)
-                        .build()
-        );
+        MembershipPlan freePlan = planMap.get(BoduConstants.PLAN_FREE);
+        if (freePlan == null) {
+            freePlan = plans.stream()
+                    .filter(p -> p.getTierLevel() == 0 && BoduConstants.CYCLE_FOREVER.equalsIgnoreCase(p.getBillingCycle()))
+                    .findFirst()
+                    .orElseGet(() -> MembershipPlan.builder()
+                            .tenantId(tenantId)
+                            .appCode(appCode)
+                            .planCode(BoduConstants.PLAN_FREE)
+                            .nameZh("免费基础版")
+                            .nameEn("Free Starter")
+                            .memberType(BoduConstants.MEMBER_INDIVIDUAL)
+                            .tierLevel(0)
+                            .billingCycle(BoduConstants.CYCLE_FOREVER)
+                            .priceCents(0)
+                            .currency("CNY")
+                            .eduOnly(false)
+                            .monthlyAiCredits(BoduConstants.DEFAULT_FREE_CREDITS)
+                            .maxOnlineDevices(BoduConstants.DEFAULT_FREE_MAX_DEVICES)
+                            .featuresJson("{\"max_online_devices\":2}")
+                            .description("")
+                            .status(BoduConstants.STATUS_ACTIVE)
+                            .sortOrder(10)
+                            .createdAt(now)
+                            .updatedAt(now)
+                            .build());
+        }
 
         List<CustomerSubscription> activeSubs = subscriptionRepository
                 .findActiveByCustomer(tenantId, customerId, appCode, now);
@@ -600,6 +608,17 @@ public class BoduLedgerTxExecutor {
         return planRepository.findByCode(BoduConstants.DEFAULT_TENANT_ID, appCode, planCode);
     }
 
+    private String resolvePrimaryQuotaCode(long tenantId, String appCode) {
+        Optional<MembershipScheme> scheme = schemeRepository.findByCode(tenantId, appCode);
+        if (scheme.isEmpty() && tenantId != BoduConstants.DEFAULT_TENANT_ID) {
+            scheme = schemeRepository.findByCode(BoduConstants.DEFAULT_TENANT_ID, appCode);
+        }
+        return scheme.map(MembershipScheme::getPrimaryQuotaCode)
+                .filter(code -> !code.isBlank())
+                .map(BoduConstants::normalizeQuotaCode)
+                .orElse(BoduConstants.DEFAULT_QUOTA_CODE);
+    }
+
     private QuotaWallet ensureAndRefreshPrimaryWalletForUpdate(
             long tenantId,
             long customerId,
@@ -608,11 +627,12 @@ public class BoduLedgerTxExecutor {
             Instant now,
             String initSourceType
     ) {
+        String primaryQuotaCode = resolvePrimaryQuotaCode(tenantId, appCode);
         return ensureAndRefreshWalletForUpdate(
                 tenantId,
                 customerId,
                 appCode,
-                BoduConstants.DEFAULT_QUOTA_CODE,
+                primaryQuotaCode,
                 activePlan,
                 now,
                 initSourceType
@@ -628,8 +648,11 @@ public class BoduLedgerTxExecutor {
             Instant now,
             String initSourceType
     ) {
+        String primaryQuotaCode = resolvePrimaryQuotaCode(tenantId, appCode);
+        boolean isPrimaryQuota = primaryQuotaCode.equalsIgnoreCase(quotaCode)
+                || BoduConstants.DEFAULT_QUOTA_CODE.equalsIgnoreCase(quotaCode);
         Optional<QuotaWallet> existingOpt = walletRepository.findForUpdate(tenantId, customerId, appCode, quotaCode);
-        long initialPeriodic = BoduConstants.DEFAULT_QUOTA_CODE.equalsIgnoreCase(quotaCode)
+        long initialPeriodic = isPrimaryQuota
                 ? activePlan.getMonthlyAiCredits()
                 : 0L;
 
@@ -675,7 +698,7 @@ public class BoduLedgerTxExecutor {
         QuotaWallet wallet = existingOpt.get();
         if (wallet.isPeriodResetDue(now)) {
             long oldResetEpoch = wallet.getPeriodResetAt() != null ? wallet.getPeriodResetAt().getEpochSecond() : 0L;
-            long targetGrant = BoduConstants.DEFAULT_QUOTA_CODE.equalsIgnoreCase(quotaCode)
+            long targetGrant = isPrimaryQuota
                     ? activePlan.getMonthlyAiCredits()
                     : wallet.getPeriodicGrantAmount();
             long delta = wallet.applyPeriodReset(now, targetGrant);

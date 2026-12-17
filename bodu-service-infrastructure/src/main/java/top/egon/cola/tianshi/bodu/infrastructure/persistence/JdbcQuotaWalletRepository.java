@@ -215,9 +215,13 @@ public class JdbcQuotaWalletRepository implements QuotaWalletRepository {
     }
 
     @Override
-    public long sumTotalConsumedByTenant(long tenantId) {
+    public long sumTotalConsumedByTenant(long tenantId, String appCodeOrNull) {
         StringBuilder sql = new StringBuilder("SELECT COALESCE(SUM(total_consumed), 0) FROM bd_quota_wallet WHERE tenant_id = :tenantId");
         MapSqlParameterSource params = new MapSqlParameterSource("tenantId", tenantId);
+        if (appCodeOrNull != null && !appCodeOrNull.isBlank()) {
+            sql.append(" AND app_code = :appCode");
+            params.addValue("appCode", appCodeOrNull);
+        }
         appendReadScope(sql, params);
         Long sum = jdbc.queryForObject(sql.toString(), params, Long.class);
         return sum != null ? sum : 0L;

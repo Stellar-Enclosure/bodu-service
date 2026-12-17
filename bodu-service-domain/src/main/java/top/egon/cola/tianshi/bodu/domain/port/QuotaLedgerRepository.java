@@ -16,13 +16,22 @@ public interface QuotaLedgerRepository {
     List<QuotaLedgerEntry> queryPage(
             long tenantId,
             Long customerId,
+            String appCode,
+            String quotaCode,
             String txType,
             String sourceType,
             int offset,
             int limit
     );
 
-    long countQuery(long tenantId, Long customerId, String txType, String sourceType);
+    long countQuery(
+            long tenantId,
+            Long customerId,
+            String appCode,
+            String quotaCode,
+            String txType,
+            String sourceType
+    );
 
-    long sumTotalGrantedByTenant(long tenantId);
+    long sumTotalGrantedByTenant(long tenantId, String appCodeOrNull);
 }

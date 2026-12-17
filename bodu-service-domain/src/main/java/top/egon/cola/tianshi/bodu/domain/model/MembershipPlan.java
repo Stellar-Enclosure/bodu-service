@@ -19,6 +19,7 @@ public class MembershipPlan {
     private String planCode;
     private String nameZh;
     private String nameEn;
+    private String memberType;
     private int tierLevel;
     private String billingCycle;
     private int priceCents;
@@ -27,6 +28,7 @@ public class MembershipPlan {
     private long monthlyAiCredits;
     private int maxOnlineDevices;
     private String featuresJson;
+    private String description;
     private String status;
     private int sortOrder;
     private Instant createdAt;

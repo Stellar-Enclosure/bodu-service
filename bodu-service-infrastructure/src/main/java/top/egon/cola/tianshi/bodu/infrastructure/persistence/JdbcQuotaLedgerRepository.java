@@ -129,6 +129,8 @@ public class JdbcQuotaLedgerRepository implements QuotaLedgerRepository {
     public List<QuotaLedgerEntry> queryPage(
             long tenantId,
             Long customerId,
+            String appCode,
+            String quotaCode,
             String txType,
             String sourceType,
             int offset,
@@ -137,15 +139,22 @@ public class JdbcQuotaLedgerRepository implements QuotaLedgerRepository {
         MapSqlParameterSource params = new MapSqlParameterSource("tenantId", tenantId)
                 .addValue("offset", offset)
                 .addValue("limit", limit);
-        String where = buildWhereClause(customerId, txType, sourceType, params);
+        String where = buildWhereClause(customerId, appCode, quotaCode, txType, sourceType, params);
         String sql = SELECT_COLS + where + " ORDER BY id DESC LIMIT :limit OFFSET :offset";
         return jdbc.query(sql, params, ROW_MAPPER);
     }
 
     @Override
-    public long countQuery(long tenantId, Long customerId, String txType, String sourceType) {
+    public long countQuery(
+            long tenantId,
+            Long customerId,
+            String appCode,
+            String quotaCode,
+            String txType,
+            String sourceType
+    ) {
         MapSqlParameterSource params = new MapSqlParameterSource("tenantId", tenantId);
-        String where = buildWhereClause(customerId, txType, sourceType, params);
+        String where = buildWhereClause(customerId, appCode, quotaCode, txType, sourceType, params);
         Long count = jdbc.queryForObject(
                 "SELECT COUNT(*) FROM bd_quota_ledger " + where,
                 params,
@@ -155,7 +164,7 @@ public class JdbcQuotaLedgerRepository implements QuotaLedgerRepository {
     }
 
     @Override
-    public long sumTotalGrantedByTenant(long tenantId) {
+    public long sumTotalGrantedByTenant(long tenantId, String appCodeOrNull) {
         StringBuilder sql = new StringBuilder("""
                 SELECT COALESCE(SUM(
                     CASE WHEN (periodic_delta + permanent_delta) > 0 THEN (periodic_delta + permanent_delta) ELSE 0 END
@@ -165,6 +174,10 @@ public class JdbcQuotaLedgerRepository implements QuotaLedgerRepository {
                   AND tx_type IN ('GRANT_PERIODIC', 'GRANT_PERMANENT')
                 """);
         MapSqlParameterSource params = new MapSqlParameterSource("tenantId", tenantId);
+        if (appCodeOrNull != null && !appCodeOrNull.isBlank()) {
+            sql.append(" AND app_code = :appCode");
+            params.addValue("appCode", appCodeOrNull);
+        }
         appendReadScope(sql, params);
         Long sum = jdbc.queryForObject(sql.toString(), params, Long.class);
         return sum != null ? sum : 0L;
@@ -172,6 +185,8 @@ public class JdbcQuotaLedgerRepository implements QuotaLedgerRepository {
 
     private static String buildWhereClause(
             Long customerId,
+            String appCode,
+            String quotaCode,
             String txType,
             String sourceType,
             MapSqlParameterSource params
@@ -180,6 +195,14 @@ public class JdbcQuotaLedgerRepository implements QuotaLedgerRepository {
         if (customerId != null) {
             sb.append(" AND customer_id = :customerId");
             params.addValue("customerId", customerId);
+        }
+        if (appCode != null && !appCode.isBlank()) {
+            sb.append(" AND app_code = :appCode");
+            params.addValue("appCode", appCode);
+        }
+        if (quotaCode != null && !quotaCode.isBlank()) {
+            sb.append(" AND quota_code = :quotaCode");
+            params.addValue("quotaCode", quotaCode);
         }
         if (txType != null && !txType.isBlank()) {
             sb.append(" AND tx_type = :txType");

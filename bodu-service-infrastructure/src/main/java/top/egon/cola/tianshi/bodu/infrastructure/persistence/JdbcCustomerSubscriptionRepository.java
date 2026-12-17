@@ -153,23 +153,32 @@ public class JdbcCustomerSubscriptionRepository implements CustomerSubscriptionR
     public List<CustomerSubscription> queryPage(
             long tenantId,
             Long customerId,
+            String appCode,
             String planCode,
             String status,
+            String sourceType,
             int offset,
             int limit
     ) {
         MapSqlParameterSource params = new MapSqlParameterSource("tenantId", tenantId)
                 .addValue("offset", offset)
                 .addValue("limit", limit);
-        String where = buildWhereClause(customerId, planCode, status, params);
+        String where = buildWhereClause(customerId, appCode, planCode, status, sourceType, params);
         String sql = SELECT_COLS + where + " ORDER BY id DESC LIMIT :limit OFFSET :offset";
         return jdbc.query(sql, params, ROW_MAPPER);
     }
 
     @Override
-    public long countQuery(long tenantId, Long customerId, String planCode, String status) {
+    public long countQuery(
+            long tenantId,
+            Long customerId,
+            String appCode,
+            String planCode,
+            String status,
+            String sourceType
+    ) {
         MapSqlParameterSource params = new MapSqlParameterSource("tenantId", tenantId);
-        String where = buildWhereClause(customerId, planCode, status, params);
+        String where = buildWhereClause(customerId, appCode, planCode, status, sourceType, params);
         Long count = jdbc.queryForObject(
                 "SELECT COUNT(*) FROM bd_customer_subscription " + where,
                 params,
@@ -179,7 +188,7 @@ public class JdbcCustomerSubscriptionRepository implements CustomerSubscriptionR
     }
 
     @Override
-    public long countActivePaidByTenant(long tenantId, Instant now) {
+    public long countActivePaidByTenant(long tenantId, String appCodeOrNull, Instant now) {
         StringBuilder sql = new StringBuilder("""
                 SELECT COUNT(*)
                 FROM bd_customer_subscription
@@ -193,6 +202,10 @@ public class JdbcCustomerSubscriptionRepository implements CustomerSubscriptionR
                 .addValue("status", BoduConstants.STATUS_ACTIVE)
                 .addValue("freePlan", BoduConstants.PLAN_FREE)
                 .addValue("now", JdbcTimeSupport.toOffsetDateTime(now), Types.TIMESTAMP_WITH_TIMEZONE);
+        if (appCodeOrNull != null && !appCodeOrNull.isBlank()) {
+            sql.append(" AND app_code = :appCode");
+            params.addValue("appCode", appCodeOrNull);
+        }
         appendReadScope(sql, params);
         Long count = jdbc.queryForObject(sql.toString(), params, Long.class);
         return count != null ? count : 0L;
@@ -210,6 +223,28 @@ public class JdbcCustomerSubscriptionRepository implements CustomerSubscriptionR
                 """);
         MapSqlParameterSource params = new MapSqlParameterSource()
                 .addValue("tenantId", tenantId)
+                .addValue("status", BoduConstants.STATUS_ACTIVE)
+                .addValue("planCode", planCode)
+                .addValue("now", JdbcTimeSupport.toOffsetDateTime(now), Types.TIMESTAMP_WITH_TIMEZONE);
+        appendReadScope(sql, params);
+        Long count = jdbc.queryForObject(sql.toString(), params, Long.class);
+        return count != null ? count : 0L;
+    }
+
+    @Override
+    public long countActiveByTenantAndAppAndPlan(long tenantId, String appCode, String planCode, Instant now) {
+        StringBuilder sql = new StringBuilder("""
+                SELECT COUNT(*)
+                FROM bd_customer_subscription
+                WHERE tenant_id = :tenantId
+                  AND app_code = :appCode
+                  AND status = :status
+                  AND plan_code = :planCode
+                  AND (expires_at IS NULL OR expires_at > :now)
+                """);
+        MapSqlParameterSource params = new MapSqlParameterSource()
+                .addValue("tenantId", tenantId)
+                .addValue("appCode", appCode)
                 .addValue("status", BoduConstants.STATUS_ACTIVE)
                 .addValue("planCode", planCode)
                 .addValue("now", JdbcTimeSupport.toOffsetDateTime(now), Types.TIMESTAMP_WITH_TIMEZONE);
@@ -242,14 +277,20 @@ public class JdbcCustomerSubscriptionRepository implements CustomerSubscriptionR
 
     private static String buildWhereClause(
             Long customerId,
+            String appCode,
             String planCode,
             String status,
+            String sourceType,
             MapSqlParameterSource params
     ) {
         StringBuilder sb = new StringBuilder(" WHERE tenant_id = :tenantId");
         if (customerId != null) {
             sb.append(" AND customer_id = :customerId");
             params.addValue("customerId", customerId);
+        }
+        if (appCode != null && !appCode.isBlank()) {
+            sb.append(" AND app_code = :appCode");
+            params.addValue("appCode", appCode);
         }
         if (planCode != null && !planCode.isBlank()) {
             sb.append(" AND plan_code = :planCode");
@@ -258,6 +299,10 @@ public class JdbcCustomerSubscriptionRepository implements CustomerSubscriptionR
         if (status != null && !status.isBlank()) {
             sb.append(" AND status = :status");
             params.addValue("status", status);
+        }
+        if (sourceType != null && !sourceType.isBlank()) {
+            sb.append(" AND source_type = :sourceType");
+            params.addValue("sourceType", sourceType);
         }
         appendReadScope(sb, params);
         return sb.toString();

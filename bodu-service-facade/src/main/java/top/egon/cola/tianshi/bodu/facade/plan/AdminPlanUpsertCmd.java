@@ -11,6 +11,7 @@ public record AdminPlanUpsertCmd(
         @NotBlank String planCode,
         @NotBlank String nameZh,
         @NotBlank String nameEn,
+        String memberType,
         Integer tierLevel,
         @NotBlank String billingCycle,
         @Min(0) Integer priceCents,
@@ -20,6 +21,7 @@ public record AdminPlanUpsertCmd(
         @Min(1) Integer maxOnlineDevices,
         Map<String, Object> features,
         String featuresJson,
+        String description,
         String status,
         Integer sortOrder
 ) {

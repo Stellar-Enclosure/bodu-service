@@ -20,7 +20,29 @@ public final class BoduConstants {
 
     public static final String CYCLE_FOREVER = "FOREVER";
     public static final String CYCLE_MONTHLY = "MONTHLY";
+    public static final String CYCLE_QUARTERLY = "QUARTERLY";
     public static final String CYCLE_YEARLY = "YEARLY";
+    public static final String CYCLE_ONE_TIME = "ONE_TIME";
+
+    public static final String MEMBER_INDIVIDUAL = "INDIVIDUAL";
+    public static final String MEMBER_ACADEMIC = "ACADEMIC";
+    public static final String MEMBER_TEAM = "TEAM";
+    public static final String MEMBER_ENTERPRISE = "ENTERPRISE";
+    public static final String MEMBER_VIP = "VIP";
+
+    public static final String SCHEME_PRODUCT_SUBSCRIPTION = "PRODUCT_SUBSCRIPTION";
+    public static final String SCHEME_API_METERING = "API_METERING";
+    public static final String SCHEME_TEAM_SEAT = "TEAM_SEAT";
+    public static final String SCHEME_VIP_CLUB = "VIP_CLUB";
+
+    public static final String ENT_CAT_QUOTA = "QUOTA";
+    public static final String ENT_CAT_LIMIT = "LIMIT";
+    public static final String ENT_CAT_FEATURE = "FEATURE";
+    public static final String ENT_CAT_SERVICE = "SERVICE";
+
+    public static final String ENT_TYPE_BOOLEAN = "BOOLEAN";
+    public static final String ENT_TYPE_NUMBER = "NUMBER";
+    public static final String ENT_TYPE_STRING = "STRING";
 
     public static final String BUCKET_PERIODIC = "PERIODIC";
     public static final String BUCKET_PERMANENT = "PERMANENT";

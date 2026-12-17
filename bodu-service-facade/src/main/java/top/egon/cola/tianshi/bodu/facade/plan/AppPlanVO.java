@@ -10,6 +10,7 @@ public record AppPlanVO(
         String name,
         String nameZh,
         String nameEn,
+        String memberType,
         int tierLevel,
         String billingCycle,
         int priceCents,

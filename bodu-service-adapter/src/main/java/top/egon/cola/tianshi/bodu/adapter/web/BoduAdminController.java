@@ -12,8 +12,13 @@ import top.egon.cola.tianshi.bodu.facade.admin.AdminOverviewVO;
 import top.egon.cola.tianshi.bodu.facade.admin.PageResultVO;
 import top.egon.cola.tianshi.bodu.facade.auth.StaffActorVO;
 import top.egon.cola.tianshi.bodu.facade.entitlement.EntitlementSnapshotVO;
+import top.egon.cola.tianshi.bodu.facade.plan.AdminEntitlementDefUpsertCmd;
+import top.egon.cola.tianshi.bodu.facade.plan.AdminEntitlementDefVO;
+import top.egon.cola.tianshi.bodu.facade.plan.AdminPlanMatrixUpdateCmd;
 import top.egon.cola.tianshi.bodu.facade.plan.AdminPlanUpsertCmd;
 import top.egon.cola.tianshi.bodu.facade.plan.AdminPlanVO;
+import top.egon.cola.tianshi.bodu.facade.plan.AdminSchemeUpsertCmd;
+import top.egon.cola.tianshi.bodu.facade.plan.AdminSchemeVO;
 import top.egon.cola.tianshi.bodu.facade.quota.QuotaCreditCmd;
 import top.egon.cola.tianshi.bodu.facade.quota.QuotaLedgerVO;
 import top.egon.cola.tianshi.bodu.facade.quota.QuotaWalletVO;
@@ -34,20 +39,105 @@ public class BoduAdminController {
     @GetMapping("/overview")
     @TianquanDataScope(menu = "bodu.page.overview")
     public BoduApiResponse<AdminOverviewVO> getOverview(
+            @RequestParam(name = "appCode", required = false) String appCode,
             @RequestHeader(name = HttpHeaders.ACCEPT_LANGUAGE, required = false) String lang
     ) {
         StaffActorVO staff = actorResolver.requireStaff();
-        return BoduApiResponse.ok(entitlementService.getAdminOverview(staff.tenantId()), lang);
+        return BoduApiResponse.ok(entitlementService.getAdminOverview(staff.tenantId(), appCode), lang);
+    }
+
+    @GetMapping("/schemes")
+    @TianquanDataScope(menu = "bodu.page.plans")
+    public BoduApiResponse<List<AdminSchemeVO>> listSchemes(
+            @RequestHeader(name = HttpHeaders.ACCEPT_LANGUAGE, required = false) String lang
+    ) {
+        StaffActorVO staff = actorResolver.requireStaff();
+        return BoduApiResponse.ok(planService.listAdminSchemes(staff.tenantId()), lang);
+    }
+
+    @PostMapping("/schemes")
+    @TianquanDataScope(
+            menu = "bodu.page.plans",
+            action = "bodu:plan:write",
+            mode = TianquanDataScope.Mode.WRITE
+    )
+    public BoduApiResponse<AdminSchemeVO> createScheme(
+            @Valid @RequestBody AdminSchemeUpsertCmd cmd,
+            @RequestHeader(name = HttpHeaders.ACCEPT_LANGUAGE, required = false) String lang
+    ) {
+        StaffActorVO staff = actorResolver.requireStaff();
+        return BoduApiResponse.ok(planService.createScheme(staff.tenantId(), cmd), lang);
+    }
+
+    @PutMapping("/schemes/{id}")
+    @TianquanDataScope(
+            menu = "bodu.page.plans",
+            action = "bodu:plan:write",
+            mode = TianquanDataScope.Mode.WRITE
+    )
+    public BoduApiResponse<AdminSchemeVO> updateScheme(
+            @PathVariable("id") long id,
+            @Valid @RequestBody AdminSchemeUpsertCmd cmd,
+            @RequestHeader(name = HttpHeaders.ACCEPT_LANGUAGE, required = false) String lang
+    ) {
+        StaffActorVO staff = actorResolver.requireStaff();
+        return BoduApiResponse.ok(planService.updateScheme(staff.tenantId(), id, cmd), lang);
+    }
+
+    @GetMapping("/entitlements")
+    @TianquanDataScope(menu = "bodu.page.plans")
+    public BoduApiResponse<List<AdminEntitlementDefVO>> listEntitlements(
+            @RequestParam(name = "appCode", required = false) String appCode,
+            @RequestHeader(name = HttpHeaders.ACCEPT_LANGUAGE, required = false) String lang
+    ) {
+        StaffActorVO staff = actorResolver.requireStaff();
+        return BoduApiResponse.ok(planService.listAdminEntitlements(staff.tenantId(), appCode), lang);
+    }
+
+    @PostMapping("/entitlements")
+    @TianquanDataScope(
+            menu = "bodu.page.plans",
+            action = "bodu:plan:write",
+            mode = TianquanDataScope.Mode.WRITE
+    )
+    public BoduApiResponse<AdminEntitlementDefVO> createEntitlement(
+            @Valid @RequestBody AdminEntitlementDefUpsertCmd cmd,
+            @RequestHeader(name = HttpHeaders.ACCEPT_LANGUAGE, required = false) String lang
+    ) {
+        StaffActorVO staff = actorResolver.requireStaff();
+        return BoduApiResponse.ok(planService.createEntitlement(staff.tenantId(), cmd), lang);
+    }
+
+    @PutMapping("/entitlements/{id}")
+    @TianquanDataScope(
+            menu = "bodu.page.plans",
+            action = "bodu:plan:write",
+            mode = TianquanDataScope.Mode.WRITE
+    )
+    public BoduApiResponse<AdminEntitlementDefVO> updateEntitlement(
+            @PathVariable("id") long id,
+            @Valid @RequestBody AdminEntitlementDefUpsertCmd cmd,
+            @RequestHeader(name = HttpHeaders.ACCEPT_LANGUAGE, required = false) String lang
+    ) {
+        StaffActorVO staff = actorResolver.requireStaff();
+        return BoduApiResponse.ok(planService.updateEntitlement(staff.tenantId(), id, cmd), lang);
     }
 
     @GetMapping("/plans")
     @TianquanDataScope(menu = "bodu.page.plans")
     public BoduApiResponse<List<AdminPlanVO>> listPlans(
             @RequestParam(name = "appCode", required = false) String appCode,
+            @RequestParam(name = "memberType", required = false) String memberType,
+            @RequestParam(name = "billingCycle", required = false) String billingCycle,
+            @RequestParam(name = "status", required = false) String status,
+            @RequestParam(name = "keyword", required = false) String keyword,
             @RequestHeader(name = HttpHeaders.ACCEPT_LANGUAGE, required = false) String lang
     ) {
         StaffActorVO staff = actorResolver.requireStaff();
-        return BoduApiResponse.ok(planService.listAdminPlans(staff.tenantId(), appCode), lang);
+        return BoduApiResponse.ok(
+                planService.listAdminPlans(staff.tenantId(), appCode, memberType, billingCycle, status, keyword),
+                lang
+        );
     }
 
     @PostMapping("/plans")
@@ -62,6 +152,20 @@ public class BoduAdminController {
     ) {
         StaffActorVO staff = actorResolver.requireStaff();
         return BoduApiResponse.ok(planService.createPlan(staff.tenantId(), cmd), lang);
+    }
+
+    @PutMapping("/plans/matrix")
+    @TianquanDataScope(
+            menu = "bodu.page.plans",
+            action = "bodu:plan:write",
+            mode = TianquanDataScope.Mode.WRITE
+    )
+    public BoduApiResponse<List<AdminPlanVO>> updatePlanMatrix(
+            @Valid @RequestBody AdminPlanMatrixUpdateCmd cmd,
+            @RequestHeader(name = HttpHeaders.ACCEPT_LANGUAGE, required = false) String lang
+    ) {
+        StaffActorVO staff = actorResolver.requireStaff();
+        return BoduApiResponse.ok(planService.updatePlanMatrix(staff.tenantId(), cmd), lang);
     }
 
     @PutMapping("/plans/{id}")
@@ -83,8 +187,10 @@ public class BoduAdminController {
     @TianquanDataScope(menu = "bodu.page.subscriptions")
     public BoduApiResponse<PageResultVO<CustomerSubscriptionVO>> listSubscriptions(
             @RequestParam(name = "customerId", required = false) Long customerId,
+            @RequestParam(name = "appCode", required = false) String appCode,
             @RequestParam(name = "planCode", required = false) String planCode,
             @RequestParam(name = "status", required = false) String status,
+            @RequestParam(name = "sourceType", required = false) String sourceType,
             @RequestParam(name = "pageNo", defaultValue = "1") int pageNo,
             @RequestParam(name = "pageSize", defaultValue = "20") int pageSize,
             @RequestHeader(name = HttpHeaders.ACCEPT_LANGUAGE, required = false) String lang
@@ -92,7 +198,7 @@ public class BoduAdminController {
         StaffActorVO staff = actorResolver.requireStaff();
         return BoduApiResponse.ok(
                 entitlementService.queryAdminSubscriptions(
-                        staff.tenantId(), customerId, planCode, status, pageNo, pageSize
+                        staff.tenantId(), customerId, appCode, planCode, status, sourceType, pageNo, pageSize
                 ),
                 lang
         );
@@ -155,6 +261,8 @@ public class BoduAdminController {
     @TianquanDataScope(menu = "bodu.page.quotas")
     public BoduApiResponse<PageResultVO<QuotaLedgerVO>> listLedger(
             @RequestParam(name = "customerId", required = false) Long customerId,
+            @RequestParam(name = "appCode", required = false) String appCode,
+            @RequestParam(name = "quotaCode", required = false) String quotaCode,
             @RequestParam(name = "txType", required = false) String txType,
             @RequestParam(name = "sourceType", required = false) String sourceType,
             @RequestParam(name = "pageNo", defaultValue = "1") int pageNo,
@@ -164,7 +272,7 @@ public class BoduAdminController {
         StaffActorVO staff = actorResolver.requireStaff();
         return BoduApiResponse.ok(
                 entitlementService.queryAdminLedger(
-                        staff.tenantId(), customerId, txType, sourceType, pageNo, pageSize
+                        staff.tenantId(), customerId, appCode, quotaCode, txType, sourceType, pageNo, pageSize
                 ),
                 lang
         );

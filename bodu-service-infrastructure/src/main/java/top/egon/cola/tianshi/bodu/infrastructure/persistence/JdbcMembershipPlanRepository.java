@@ -24,9 +24,10 @@ import java.util.Optional;
 public class JdbcMembershipPlanRepository implements MembershipPlanRepository {
 
     private static final String SELECT_COLS = """
-            SELECT id, tenant_id, app_code, plan_code, name_zh, name_en, tier_level, billing_cycle,
-                   price_cents, currency, edu_only, monthly_ai_credits, max_online_devices,
-                   features_json, status, sort_order, created_at, updated_at
+            SELECT id, tenant_id, app_code, plan_code, name_zh, name_en, member_type,
+                   tier_level, billing_cycle, price_cents, currency, edu_only,
+                   monthly_ai_credits, max_online_devices, features_json, description,
+                   status, sort_order, created_at, updated_at
             FROM bd_membership_plan
             """;
 
@@ -37,6 +38,7 @@ public class JdbcMembershipPlanRepository implements MembershipPlanRepository {
             .planCode(rs.getString("plan_code"))
             .nameZh(rs.getString("name_zh"))
             .nameEn(rs.getString("name_en"))
+            .memberType(rs.getString("member_type"))
             .tierLevel(rs.getInt("tier_level"))
             .billingCycle(rs.getString("billing_cycle"))
             .priceCents(rs.getInt("price_cents"))
@@ -45,6 +47,7 @@ public class JdbcMembershipPlanRepository implements MembershipPlanRepository {
             .monthlyAiCredits(rs.getLong("monthly_ai_credits"))
             .maxOnlineDevices(rs.getInt("max_online_devices"))
             .featuresJson(rs.getString("features_json"))
+            .description(rs.getString("description"))
             .status(rs.getString("status"))
             .sortOrder(rs.getInt("sort_order"))
             .createdAt(JdbcTimeSupport.getInstant(rs, "created_at"))
@@ -81,7 +84,7 @@ public class JdbcMembershipPlanRepository implements MembershipPlanRepository {
             params.addValue("appCode", appCodeOrNull);
         }
         appendReadScope(sql, params);
-        sql.append(" ORDER BY sort_order ASC, tier_level ASC, id ASC");
+        sql.append(" ORDER BY app_code ASC, sort_order ASC, tier_level ASC, id ASC");
         return jdbc.query(sql.toString(), params, ROW_MAPPER);
     }
 
@@ -105,14 +108,14 @@ public class JdbcMembershipPlanRepository implements MembershipPlanRepository {
     public MembershipPlan insert(MembershipPlan plan) {
         String sql = """
                 INSERT INTO bd_membership_plan (
-                    tenant_id, app_code, plan_code, name_zh, name_en, tier_level, billing_cycle,
+                    tenant_id, app_code, plan_code, name_zh, name_en, member_type, tier_level, billing_cycle,
                     price_cents, currency, edu_only, monthly_ai_credits, max_online_devices,
-                    features_json, status, sort_order, created_at, updated_at,
+                    features_json, description, status, sort_order, created_at, updated_at,
                     org_id, dept_id, create_user_id
                 ) VALUES (
-                    :tenantId, :appCode, :planCode, :nameZh, :nameEn, :tierLevel, :billingCycle,
+                    :tenantId, :appCode, :planCode, :nameZh, :nameEn, :memberType, :tierLevel, :billingCycle,
                     :priceCents, :currency, :eduOnly, :monthlyAiCredits, :maxOnlineDevices,
-                    :featuresJson, :status, :sortOrder, :createdAt, :updatedAt,
+                    :featuresJson, :description, :status, :sortOrder, :createdAt, :updatedAt,
                     :orgId, :deptId, :createUserId
                 )
                 """;
@@ -139,6 +142,7 @@ public class JdbcMembershipPlanRepository implements MembershipPlanRepository {
                 UPDATE bd_membership_plan
                 SET name_zh = :nameZh,
                     name_en = :nameEn,
+                    member_type = :memberType,
                     tier_level = :tierLevel,
                     billing_cycle = :billingCycle,
                     price_cents = :priceCents,
@@ -147,6 +151,7 @@ public class JdbcMembershipPlanRepository implements MembershipPlanRepository {
                     monthly_ai_credits = :monthlyAiCredits,
                     max_online_devices = :maxOnlineDevices,
                     features_json = :featuresJson,
+                    description = :description,
                     status = :status,
                     sort_order = :sortOrder,
                     updated_at = :updatedAt
@@ -192,6 +197,7 @@ public class JdbcMembershipPlanRepository implements MembershipPlanRepository {
                 .addValue("planCode", plan.getPlanCode())
                 .addValue("nameZh", plan.getNameZh())
                 .addValue("nameEn", plan.getNameEn())
+                .addValue("memberType", plan.getMemberType() != null ? plan.getMemberType() : BoduConstants.MEMBER_INDIVIDUAL)
                 .addValue("tierLevel", plan.getTierLevel())
                 .addValue("billingCycle", plan.getBillingCycle())
                 .addValue("priceCents", plan.getPriceCents())
@@ -200,6 +206,7 @@ public class JdbcMembershipPlanRepository implements MembershipPlanRepository {
                 .addValue("monthlyAiCredits", plan.getMonthlyAiCredits())
                 .addValue("maxOnlineDevices", plan.getMaxOnlineDevices())
                 .addValue("featuresJson", plan.getFeaturesJson())
+                .addValue("description", plan.getDescription() != null ? plan.getDescription() : "")
                 .addValue("status", plan.getStatus())
                 .addValue("sortOrder", plan.getSortOrder())
                 .addValue("createdAt", JdbcTimeSupport.toOffsetDateTime(plan.getCreatedAt()), Types.TIMESTAMP_WITH_TIMEZONE)

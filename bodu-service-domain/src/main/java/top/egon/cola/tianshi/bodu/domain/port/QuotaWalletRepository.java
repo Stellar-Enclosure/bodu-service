@@ -32,5 +32,5 @@ public interface QuotaWalletRepository {
 
     long countByTenantAndApp(long tenantId, String appCode);
 
-    long sumTotalConsumedByTenant(long tenantId);
+    long sumTotalConsumedByTenant(long tenantId, String appCodeOrNull);
 }

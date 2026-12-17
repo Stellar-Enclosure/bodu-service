@@ -501,6 +501,157 @@ class BoduServiceIntegrationTest {
                 .andExpect(jsonPath("$.data.planDistribution").isArray());
     }
 
+    @Test
+    void unifiedMembershipPlatformSupportsMultiSchemeEntitlementsAndBatchMatrixConfig() throws Exception {
+        // 1. Pre-seeded multi-type membership schemes
+        mockMvc.perform(get("/api/v1/bodu/admin/schemes")
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + staffToken))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.length()").value(org.hamcrest.Matchers.greaterThanOrEqualTo(3)));
+
+        // 2. Create a new membership scheme (VIP Club)
+        MvcResult createSchemeRes = mockMvc.perform(post("/api/v1/bodu/admin/schemes")
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + staffToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(Map.of(
+                                "appCode", "creator-vip",
+                                "nameZh", "创作者权益卡体系",
+                                "nameEn", "Creator VIP Club",
+                                "schemeType", "VIP_CLUB",
+                                "primaryQuotaCode", "RENDER_POINTS",
+                                "description", "创作者渲染点数与高清导出会员体系"
+                        ))))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.appCode").value("creator-vip"))
+                .andExpect(jsonPath("$.data.schemeType").value("VIP_CLUB"))
+                .andExpect(jsonPath("$.data.primaryQuotaCode").value("RENDER_POINTS"))
+                .andExpect(jsonPath("$.data.entitlementCount").value(2))
+                .andReturn();
+
+        long schemeId = objectMapper.readTree(createSchemeRes.getResponse().getContentAsString(StandardCharsets.UTF_8))
+                .path("data").path("id").asLong();
+
+        mockMvc.perform(put("/api/v1/bodu/admin/schemes/" + schemeId)
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + staffToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(Map.of(
+                                "appCode", "creator-vip",
+                                "nameZh", "创作者尊享会员体系",
+                                "nameEn", "Creator Premier Club",
+                                "schemeType", "VIP_CLUB",
+                                "primaryQuotaCode", "RENDER_POINTS"
+                        ))))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.nameZh").value("创作者尊享会员体系"));
+
+        // 3. Create custom entitlement definition for creator-vip
+        mockMvc.perform(post("/api/v1/bodu/admin/entitlements")
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + staffToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(Map.of(
+                                "appCode", "creator-vip",
+                                "entitlementCode", "uhd_watermark_free",
+                                "nameZh", "4K 无水印导出",
+                                "nameEn", "4K Watermark-Free Export",
+                                "category", "FEATURE",
+                                "valueType", "BOOLEAN",
+                                "defaultValue", "false"
+                        ))))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.entitlementCode").value("uhd_watermark_free"));
+
+        mockMvc.perform(get("/api/v1/bodu/admin/entitlements")
+                        .param("appCode", "creator-vip")
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + staffToken))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.length()").value(3));
+
+        // 4. Create two plans (QUARTERLY VIP & ONE_TIME ENTERPRISE) and batch-update matrix
+        MvcResult p1Res = mockMvc.perform(post("/api/v1/bodu/admin/plans")
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + staffToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(Map.ofEntries(
+                                Map.entry("appCode", "creator-vip"),
+                                Map.entry("planCode", "VIP_QUARTER"),
+                                Map.entry("nameZh", "创作者季卡"),
+                                Map.entry("nameEn", "Creator Quarterly"),
+                                Map.entry("memberType", "VIP"),
+                                Map.entry("tierLevel", 10),
+                                Map.entry("billingCycle", "QUARTERLY"),
+                                Map.entry("priceCents", 7800),
+                                Map.entry("monthlyAiCredits", 800),
+                                Map.entry("maxOnlineDevices", 3),
+                                Map.entry("features", Map.of("uhd_watermark_free", false))
+                        ))))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.memberType").value("VIP"))
+                .andExpect(jsonPath("$.data.billingCycle").value("QUARTERLY"))
+                .andReturn();
+
+        long p1Id = objectMapper.readTree(p1Res.getResponse().getContentAsString(StandardCharsets.UTF_8))
+                .path("data").path("id").asLong();
+
+        mockMvc.perform(put("/api/v1/bodu/admin/plans/matrix")
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + staffToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(Map.of(
+                                "items", List.of(Map.of(
+                                        "planId", p1Id,
+                                        "monthlyAiCredits", 1200,
+                                        "maxOnlineDevices", 4,
+                                        "features", Map.of("uhd_watermark_free", true)
+                                ))
+                        ))))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data[0].monthlyAiCredits").value(1200))
+                .andExpect(jsonPath("$.data[0].maxOnlineDevices").value(4))
+                .andExpect(jsonPath("$.data[0].features.uhd_watermark_free").value(true));
+
+        // 5. Grant subscription on creator-vip -> initializes RENDER_POINTS primary quota wallet!
+        long vipCid = 100808L;
+        mockMvc.perform(post("/api/v1/bodu/admin/subscriptions/grant")
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + staffToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(Map.of(
+                                "customerId", vipCid,
+                                "appCode", "creator-vip",
+                                "planCode", "VIP_QUARTER",
+                                "durationDays", 90,
+                                "note", "Creator VIP campaign"
+                        ))))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.activePlanCode").value("VIP_QUARTER"))
+                .andExpect(jsonPath("$.data.quotas.RENDER_POINTS.periodicBalance").value(1200));
+
+        // 6. Filter subscriptions, ledger, plans, and overview by appCode
+        mockMvc.perform(get("/api/v1/bodu/admin/plans")
+                        .param("appCode", "creator-vip")
+                        .param("memberType", "VIP")
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + staffToken))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.length()").value(1));
+
+        mockMvc.perform(get("/api/v1/bodu/admin/subscriptions")
+                        .param("appCode", "creator-vip")
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + staffToken))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.total").value(1));
+
+        mockMvc.perform(get("/api/v1/bodu/admin/quotas/ledger")
+                        .param("appCode", "creator-vip")
+                        .param("quotaCode", "RENDER_POINTS")
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + staffToken))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.total").value(org.hamcrest.Matchers.greaterThanOrEqualTo(1)));
+
+        mockMvc.perform(get("/api/v1/bodu/admin/overview")
+                        .param("appCode", "creator-vip")
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + staffToken))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.activePaidSubscriptions").value(1))
+                .andExpect(jsonPath("$.data.planDistribution[0].appCode").value("creator-vip"));
+    }
+
     private String createCustomerToken(long tid, long cid, String email, boolean edu) throws Exception {
         Instant now = Instant.now();
         String jti = "zr-at-" + UUID.randomUUID();
