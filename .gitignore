@@ -40,3 +40,4 @@ config/application-secrets.yml
 secrets/
 *.pem
 *.key
+!.env.example
